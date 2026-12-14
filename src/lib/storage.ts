@@ -7,7 +7,8 @@ export const writeSetting = (key: string, value: string): void => {
   try { localStorage.setItem(key, value) } catch { /* the app keeps working without persistence */ }
 }
 
-export type HistoryItem = { expression: string; result: string; time: number }
+/** `value` keeps full precision; entries saved by earlier versions only have `result`. */
+export type HistoryItem = { expression: string; result: string; time: number; value?: number }
 
 const HISTORY_KEY = 'nawy-calc-history'
 export const HISTORY_LIMIT = 50

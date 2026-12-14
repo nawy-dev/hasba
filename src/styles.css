@@ -84,12 +84,16 @@ button:focus-visible { outline: 3px solid var(--accent-ink); outline-offset: 2px
 .tape button span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .tape button strong { font-size: 17px; font-weight: 500; color: var(--ink); }
 .current { flex: none; margin-top: auto; padding: 0 6px; }
-.expression { min-height: 24px; padding-top: 4px; text-align: right; color: var(--muted); font-size: 16px; white-space: nowrap; overflow: hidden; }
-.result { display: block; text-align: right; white-space: nowrap; font-weight: 300; line-height: 1.25; cursor: copy; font-size: min(72px, 11dvh, calc(100cqi / (var(--chars) * .66))); }
-.error-message { display: block; direction: rtl; color: var(--danger); font-size: 20px; line-height: 1.5; padding: 10px 0; }
-.under-result { display: flex; align-items: center; justify-content: space-between; direction: ltr; min-height: 36px; }
-.copy-button { width: 44px; height: 36px; margin-left: -10px; }
-.preview { margin-left: auto; color: var(--accent-ink); font-size: 20px; }
+.above { min-height: 24px; padding-top: 4px; text-align: right; color: var(--muted); font-size: 16px; overflow-wrap: anywhere; max-height: 52px; overflow-y: auto; }
+/* The expression shrinks as it grows, then wraps once it reaches a readable minimum. */
+.result { display: block; text-align: right; white-space: pre-wrap; overflow-wrap: anywhere; font-weight: 300; line-height: 1.25; max-height: 2.5em; overflow-y: auto; scrollbar-width: none; font-size: max(28px, min(72px, 11dvh, calc(100cqi / (var(--chars) * .62)))); }
+.error-message { color: var(--danger); font-size: 16px; line-height: 1.5; text-align: right; direction: rtl; }
+.under-result { display: flex; align-items: center; direction: ltr; gap: 8px; min-height: 40px; }
+.under-result .icon-button { height: 40px; }
+.under-result > :first-child { margin-left: -10px; }
+.preview { flex: 1; min-width: 0; text-align: right; overflow: hidden; white-space: nowrap; color: var(--accent-ink); font-size: 20px; }
+.backspace-button { margin-right: -8px; color: var(--ink); }
+.backspace-button .icon { width: 28px; height: 28px; }
 
 .mode-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .segmented { display: flex; padding: 3px; border-radius: 13px; background: var(--surface); border: 1px solid var(--line); }
@@ -97,23 +101,23 @@ button:focus-visible { outline: 3px solid var(--accent-ink); outline-offset: 2px
 .segmented button[aria-pressed='true'] { background: var(--key-utility); color: var(--ink); font-weight: 600; }
 .angle-toggle { min-height: 40px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--line); color: var(--accent-ink); font-size: 13px; }
 
-.scientific-pad { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; direction: ltr; animation: unfold .18s ease-out; }
+.scientific-pad { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; direction: ltr; animation: unfold .18s ease-out; }
 @keyframes unfold { from { opacity: 0; transform: translateY(6px); } }
-.scientific-key { height: clamp(38px, 5.6dvh, 48px); border-radius: 11px; border: 1px solid var(--line); font-size: 14px; }
-.scientific-key:hover { background: var(--surface); }
+.function-key { min-width: 0; height: clamp(38px, 5.6dvh, 48px); border-radius: 11px; border: 1px solid var(--line); font-size: 14px; }
+.function-key:hover { background: var(--key-hover); }
 
 .keypad { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: var(--key-height); gap: var(--gap); direction: ltr; }
 .key { display: grid; place-items: center; min-width: 0; border-radius: 18px; background: var(--key); font-size: clamp(20px, 3.6dvh, 28px); font-weight: 400; transition: transform .08s, background-color .12s; }
 :root[data-theme='light'] .key { box-shadow: 0 1px 2px rgba(36, 35, 31, .12); }
 .key:hover { background: var(--key-hover); }
-.key.utility, .key.clear { background: var(--key-utility); }
+.key.utility, .key.clear { background: var(--key-utility); white-space: pre; }
 .key.clear { color: var(--danger); font-weight: 600; }
 .key.operator { background: var(--accent-tint); color: var(--accent-ink); font-size: clamp(24px, 4.2dvh, 32px); }
 .key.operator[aria-pressed='true'] { background: var(--accent-ink); color: var(--page); }
 .key.equals { background: var(--accent); color: #fff; font-size: clamp(26px, 4.6dvh, 36px); }
 .key.equals:hover { background: var(--accent-hover); }
 .key .icon { width: 26px; height: 26px; }
-.key:active, .key[data-pressed], .scientific-key:active { transform: scale(.94); }
+.key:active, .key[data-pressed], .function-key:active, .function-key[data-pressed] { transform: scale(.94); }
 
 /* History: a bottom sheet on phones, a side column on wide screens. */
 .backdrop { position: fixed; inset: 0; z-index: 2; background: rgba(0, 0, 0, .55); opacity: 0; visibility: hidden; transition: opacity .28s, visibility 0s .28s; }
@@ -139,40 +143,58 @@ button:focus-visible { outline: 3px solid var(--accent-ink); outline-offset: 2px
 
 /* Short phones: the screen needs the room more than the tape does. */
 @media (max-height: 640px) and (orientation: portrait) {
-  .app.with-scientific .tape { visibility: hidden; }
-  .app.with-scientific { --key-height: 40px; --gap: 5px; }
-  .with-scientific .result { font-size: min(40px, calc(100cqi / (var(--chars) * .66))); }
-  .with-scientific .under-result { min-height: 28px; }
-  .with-scientific .copy-button { height: 28px; }
-  .with-scientific .expression { min-height: 20px; padding: 0; font-size: 13px; }
+  .phone.with-scientific .tape { visibility: hidden; }
+  .phone.with-scientific { --key-height: 40px; --gap: 5px; }
+  .with-scientific .result { font-size: max(24px, min(36px, calc(100cqi / (var(--chars) * .62)))); }
+  .with-scientific .under-result, .with-scientific .under-result .icon-button { min-height: 30px; height: 30px; }
+  .with-scientific .above { min-height: 20px; max-height: 20px; padding: 0; font-size: 13px; }
+  .with-scientific .function-key { height: 36px; }
+  .with-scientific .error-message { font-size: 13px; }
 }
 
-/* Wide screens: calculator and history side by side. */
-@media (min-width: 900px) and (min-height: 521px) {
-  .app { max-width: 920px; height: min(100dvh, 860px); position: relative; top: max(0px, calc((100dvh - 860px) / 2)); padding: 20px; }
-  .workspace { gap: 20px; padding-top: 12px; }
-  .calculator { flex: 0 0 420px; padding: 16px; border-radius: 28px; background: var(--surface); border: 1px solid var(--line); }
-  .app.with-scientific { --key-height: clamp(40px, 7.2dvh, 64px); }
-  :root[data-theme='dark'] .calculator .segmented { background: var(--page); }
-  .history.docked { flex: 1; border-radius: 28px; }
-}
+/* Web: one wide display over a function panel and the keypad, with history always beside it. */
+.web { --key-height: clamp(42px, 7.6dvh, 66px); max-width: 1180px; height: min(100dvh, 860px); position: relative; top: max(0px, calc((100dvh - 860px) / 2)); padding: 20px; }
+.web .workspace { gap: 20px; padding-top: 12px; }
+.web .calculator { flex: 1; display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 4fr); grid-template-rows: minmax(0, 1fr) auto; grid-template-areas: 'screen screen' 'functions keypad'; gap: 14px; padding: 18px; border-radius: 28px; background: var(--surface); border: 1px solid var(--line); direction: ltr; }
+.web .screen { grid-area: screen; direction: rtl; }
+.web .current { padding: 0 10px; }
+.web .function-panel { grid-area: functions; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: var(--key-height); gap: var(--gap); }
+.web .function-panel .function-key, .web .function-panel .angle-toggle { height: auto; min-height: 0; border-radius: 16px; font-size: 16px; direction: ltr; }
+.web .function-panel .angle-toggle { direction: rtl; font-size: 14px; }
+.web .keypad { grid-area: keypad; }
+:root[data-theme='light'] .web .calculator { box-shadow: 0 10px 30px rgba(36, 35, 31, .08); }
+:root[data-theme='dark'] .web .key { background: #201f1c; }
+:root[data-theme='dark'] .web .key.operator { background: var(--accent-tint); }
+:root[data-theme='dark'] .web .key.equals { background: var(--accent); }
+:root[data-theme='dark'] .web .key.utility, :root[data-theme='dark'] .web .key.clear { background: var(--key-utility); }
+.web .history.docked { flex: 0 0 300px; border-radius: 28px; }
+.web .history-list, .web .empty-history { flex: 1; min-height: 0; }
+.shortcuts { margin-top: auto; padding: 14px 18px; border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); }
+.shortcuts h3 { margin: 0 0 8px; font-size: 13px; color: var(--ink); }
+.shortcuts dl { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; margin: 0 0 8px; }
+.shortcuts dl div { display: flex; align-items: center; gap: 8px; }
+.shortcuts dd { margin: 0; }
+.shortcuts kbd { display: inline-block; min-width: 40px; padding: 2px 6px; border-radius: 6px; border: 1px solid var(--line); font: inherit; text-align: center; direction: ltr; }
+.shortcuts p { margin: 0; }
+@media (max-height: 700px) { .shortcuts { display: none; } }
 
 /* Phone landscape and other short windows: screen on one side, keys on the other. */
 @media (max-height: 520px) and (orientation: landscape) {
-  .app, .app.with-scientific { max-width: 920px; --gap: 5px; --key-height: minmax(0, 1fr); }
-  .calculator { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto auto; grid-template-areas: 'screen keypad' 'mode keypad' 'pad keypad'; column-gap: 16px; direction: ltr; }
-  .screen { grid-area: screen; direction: rtl; }
-  .mode-row { grid-area: mode; direction: rtl; }
-  .scientific-pad { grid-area: pad; }
-  .keypad { grid-area: keypad; grid-template-rows: repeat(5, minmax(0, 1fr)); grid-auto-rows: auto; min-height: 0; }
-  .key { border-radius: 12px; font-size: clamp(16px, 5.5vh, 24px); }
-  .key.operator, .key.equals { font-size: clamp(19px, 6.5vh, 28px); }
-  .scientific-key { height: clamp(30px, 10vh, 44px); }
-  .segmented button { min-height: 30px; }
-  .angle-toggle { min-height: 32px; }
-  .result { font-size: min(52px, 13vh, calc(100cqi / (var(--chars) * .66))); }
-  .under-result { min-height: 28px; }
-  .copy-button { height: 28px; }
+  .app { max-width: 920px; }
+  .phone, .phone.with-scientific { --gap: 5px; }
+  .phone .calculator { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto auto; grid-template-areas: 'screen keypad' 'mode keypad' 'pad keypad'; column-gap: 16px; direction: ltr; }
+  .phone .screen { grid-area: screen; direction: rtl; }
+  .phone .mode-row { grid-area: mode; direction: rtl; }
+  .phone .scientific-pad { grid-area: pad; }
+  .phone .keypad { grid-area: keypad; grid-template-rows: repeat(5, minmax(0, 1fr)); grid-auto-rows: auto; min-height: 0; }
+  .phone .key { border-radius: 12px; font-size: clamp(16px, 5.5vh, 24px); }
+  .phone .key.operator, .phone .key.equals { font-size: clamp(19px, 6.5vh, 28px); }
+  .phone .function-key { height: clamp(30px, 10vh, 44px); }
+  .phone .segmented button { min-height: 30px; }
+  .phone .angle-toggle { min-height: 32px; }
+  .phone .result { font-size: max(22px, min(44px, 11vh, calc(100cqi / (var(--chars) * .62)))); }
+  .phone .under-result, .phone .under-result .icon-button { min-height: 30px; height: 30px; }
+  .phone .above { min-height: 20px; max-height: 20px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

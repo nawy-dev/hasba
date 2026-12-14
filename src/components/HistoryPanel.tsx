@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import { formatForScreen, type DigitStyle } from '../lib/format'
 import type { HistoryItem } from '../lib/storage'
 import { Icon } from './Icon'
@@ -11,13 +11,14 @@ type Props = {
   open: boolean
   canUndo: boolean
   onClose: () => void
-  onRecall: (result: string) => void
+  footer?: ReactNode
+  onRecall: (item: HistoryItem) => void
   onCopy: (result: string) => void
   onClear: () => void
   onUndo: () => void
 }
 
-export function HistoryPanel({ history, digits, docked, open, canUndo, onClose, onRecall, onCopy, onClear, onUndo }: Props) {
+export function HistoryPanel({ history, digits, docked, open, canUndo, footer, onClose, onRecall, onCopy, onClear, onUndo }: Props) {
   const closeButton = useRef<HTMLButtonElement>(null)
   const show = (text: string) => formatForScreen(text, digits)
   const visible = docked || open
@@ -53,7 +54,7 @@ export function HistoryPanel({ history, digits, docked, open, canUndo, onClose, 
           <ul className="history-list">
             {history.map((item) => (
               <li key={item.time}>
-                <button className="history-item" onClick={() => onRecall(item.result)} aria-label={`استخدام النتيجة ${show(item.result)}`}>
+                <button className="history-item" onClick={() => onRecall(item)} aria-label={`استخدام النتيجة ${show(item.result)}`}>
                   <span className="num">{show(item.expression)}</span>
                   <strong className="num">{show(item.result)}</strong>
                 </button>
@@ -62,6 +63,7 @@ export function HistoryPanel({ history, digits, docked, open, canUndo, onClose, 
             ))}
           </ul>
         )}
+        {footer}
       </aside>
     </>
   )

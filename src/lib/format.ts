@@ -16,12 +16,21 @@ export const localizeDigits = (text: string, style: DigitStyle): string => {
     .replace(/\d/g, (d) => ARABIC_DIGITS[Number(d)])
 }
 
-/** Groups thousands in the integer part only; keeps a trailing "." while typing. */
-const groupNumber = (raw: string): string => raw.replace(
-  /(\d+)(\.\d*)?/g,
-  (_, integer: string, fraction = '') => integer.replace(/\B(?=(\d{3})+$)/g, ',') + fraction,
+/** Groups thousands in the integer part only; keeps a trailing "." and any exponent as they are. */
+const groupNumbers = (text: string): string => text.replace(
+  /(\d+)(\.\d*)?(e[+-]?\d+)?/g,
+  (_, integer: string, fraction = '', exponent = '') => integer.replace(/\B(?=(\d{3})+$)/g, ',') + fraction + exponent,
 )
 
 /** Formats a number or a whole expression such as "1200 × 3 =" for the screen. */
 export const formatForScreen = (text: string, style: DigitStyle): string =>
-  localizeDigits(text.includes('e+') ? text : groupNumber(text), style)
+  localizeDigits(groupNumbers(text), style)
+
+/**
+ * Turns pasted text such as "1,250 × 2" into the symbols the keyboard understands.
+ * A comma followed by exactly three digits separates thousands; any other comma is a decimal point.
+ */
+export const normalizePasted = (text: string): string => toLatinDigits(text)
+  .replace(/\s|=$|٬/g, '')
+  .replace(/(\d),(?=\d{3}(?!\d))/g, '$1')
+  .replace(/[,٫]/g, '.')

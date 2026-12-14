@@ -2,14 +2,16 @@ import { useEffect, useRef, useState } from 'react'
 import { Display } from './components/Display'
 import { HistoryPanel } from './components/HistoryPanel'
 import { Icon } from './components/Icon'
-import { keyIdFor, keys, scientificKeys, type Action, type Key } from './components/keys'
+import { desktopFunctions, keyForKeyboard, keypad, phoneFunctions, type Action, type Key } from './components/keys'
+import { Shortcuts } from './components/Shortcuts'
 import {
-  allClear, applyPercent, applyScientific, backspace, chooseOperator, clearEntry, createInitialState,
-  evaluate, inputConstant, inputDecimal, inputDigit, preview, recall, toggleSign,
-  type AngleMode, type CalculatorState,
+  allClear, backspace, clearEntry, closeParenthesis, createInitialState, evaluate, inputConstant, inputDecimal,
+  inputDigit, inputFunction, inputOperator, inputPostfix, isCalculation, openParenthesis, preview, recall,
+  toggleParenthesis, toggleSign, type AngleMode, type CalculatorState,
 } from './lib/calculator'
 import { copyText } from './lib/clipboard'
-import { formatForScreen, localizeDigits, toLatinDigits, type DigitStyle } from './lib/format'
+import { complete, formatNumber, formatTokens, solve } from './lib/expression'
+import { formatForScreen, localizeDigits, normalizePasted, toLatinDigits, type DigitStyle } from './lib/format'
 import { HISTORY_LIMIT, readHistory, readSetting, writeHistory, writeSetting, type HistoryItem } from './lib/storage'
 import { useMediaQuery } from './lib/useMediaQuery'
 
@@ -22,15 +24,18 @@ function reduce(state: CalculatorState, action: Action, angle: AngleMode): Calcu
   switch (action.type) {
     case 'digit': return inputDigit(state, action.value)
     case 'decimal': return inputDecimal(state)
-    case 'operator': return chooseOperator(state, action.value)
-    case 'percent': return applyPercent(state)
+    case 'operator': return inputOperator(state, action.value)
+    case 'bracket': return toggleParenthesis(state)
+    case 'open': return openParenthesis(state)
+    case 'close': return closeParenthesis(state)
+    case 'postfix': return inputPostfix(state, action.value)
+    case 'function': return inputFunction(state, action.value)
+    case 'constant': return inputConstant(state, action.value)
     case 'sign': return toggleSign(state)
     case 'backspace': return backspace(state)
     case 'clear': return clearEntry(state)
     case 'allClear': return allClear()
-    case 'equals': return evaluate(state)
-    case 'scientific': return applyScientific(state, action.value, angle)
-    case 'constant': return inputConstant(state, action.value)
+    case 'equals': return evaluate(state, angle)
     case 'recall': return recall(state, action.value)
   }
 }
@@ -55,8 +60,8 @@ function App() {
   const toastTimer = useRef<number>(undefined)
   const flashTimer = useRef<number>(undefined)
   const historyButton = useRef<HTMLButtonElement>(null)
-  const docked = useMediaQuery('(min-width: 900px) and (min-height: 521px)')
-  const sheetActive = sheetOpen && !docked
+  const wide = useMediaQuery('(min-width: 900px) and (min-height: 521px)')
+  const sheetActive = sheetOpen && !wide
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
@@ -74,11 +79,10 @@ function App() {
 
   const run = (action: Action) => {
     const next = reduce(state, action, angle)
-    const finished = (action.type === 'equals' && state.pendingOperator) || (action.type === 'scientific' && !state.pendingOperator)
-    if (finished && !next.error && next.expression) {
+    if (action.type === 'equals' && state.answer === null && next.answer !== null && isCalculation(state)) {
       const time = Math.max(Date.now(), (history[0]?.time ?? 0) + 1)
-      const expression = next.expression.endsWith('=') ? next.expression : `${next.expression} =`
-      saveHistory([{ expression, result: next.display, time }, ...history].slice(0, HISTORY_LIMIT))
+      const entry = { expression: `${formatTokens(next.tokens)} =`, result: formatNumber(next.answer), value: next.answer, time }
+      saveHistory([entry, ...history].slice(0, HISTORY_LIMIT))
     }
     setState(next)
   }
@@ -89,16 +93,28 @@ function App() {
     requestAnimationFrame(() => historyButton.current?.focus({ preventScroll: true }))
   }
 
-  const reuseResult = (result: string) => {
-    run({ type: 'recall', value: result })
+  const reuseResult = (item: HistoryItem) => {
+    run({ type: 'recall', value: item.value ?? Number(item.result) })
     if (sheetActive) closeSheet()
+  }
+
+  const notify = (text: string) => {
+    window.clearTimeout(toastTimer.current)
+    setToast({ text, visible: true })
+    toastTimer.current = window.setTimeout(() => setToast((current) => ({ ...current, visible: false })), 1800)
   }
 
   const copy = async (result: string) => {
     const copied = await copyText(result)
-    window.clearTimeout(toastTimer.current)
-    setToast({ text: copied ? `تم نسخ ${formatForScreen(result, digits)}` : 'تعذّر النسخ من هذا المتصفح', visible: true })
-    toastTimer.current = window.setTimeout(() => setToast((current) => ({ ...current, visible: false })), 1800)
+    notify(copied ? `تم نسخ ${formatForScreen(result, digits)}` : 'تعذّر النسخ من هذا المتصفح')
+  }
+
+  /** The number on screen: the answer, or what the expression is worth so far. */
+  const copyCurrent = () => {
+    if (state.answer !== null) return copy(formatNumber(state.answer))
+    const outcome = solve(complete(state.tokens), angle)
+    if ('value' in outcome) return copy(formatNumber(outcome.value))
+    notify('لا توجد نتيجة لنسخها')
   }
 
   useEffect(() => {
@@ -110,47 +126,68 @@ function App() {
       }
       // Enter and Space on a focused control must keep activating that control.
       if ((event.key === 'Enter' || event.key === ' ') && (event.target as HTMLElement).closest?.('button')) return
-      const key = toLatinDigits(event.key)
-      const isClearEntry = key === 'c' || key === 'C' || key === 'Delete'
-      const id = isClearEntry ? 'clear' : keyIdFor(key)
-      if (!id) return
+      const key = keyForKeyboard(toLatinDigits(event.key))
+      if (!key) return
       event.preventDefault()
-      run(isClearEntry ? { type: 'clear' } : keys.find((item) => item.id === id)!.action)
+      run(key.action)
       window.clearTimeout(flashTimer.current)
-      setFlash(id)
+      setFlash(key.id)
       flashTimer.current = window.setTimeout(() => setFlash(''), 120)
     }
+    const onPaste = (event: ClipboardEvent) => {
+      if (sheetActive) return
+      const text = normalizePasted(event.clipboardData?.getData('text') ?? '')
+      const pasted = Array.from(text, (character) => keyForKeyboard(character))
+      event.preventDefault()
+      // Letters are shortcuts when typed, but pasted words are not a calculation.
+      if (!text || /[a-df-z]/i.test(text) || pasted.some((key) => !key)) return notify('تعذّر لصق هذا النص')
+      setState(pasted.reduce((current, key) => reduce(current, key!.action, angle), state))
+    }
+    window.addEventListener('paste', onPaste)
     window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
+    return () => {
+      window.removeEventListener('keydown', onKeyDown)
+      window.removeEventListener('paste', onPaste)
+    }
   })
 
   const keyFace = (key: Key) => {
-    if (key.id === 'backspace') return <Icon name="backspace" />
-    if (key.action.type === 'scientific') return key.label
+    if (key.action.type === 'function' || key.action.type === 'constant') return key.label
+    if (key.id === '⁻¹' || key.id === '²' || key.id === '!' || key.id === '^') return key.label
     if (key.id === 'decimal' && digits === 'arabic') return '٫'
     return localizeDigits(key.label, digits)
   }
 
+  const lastToken = state.tokens.at(-1)
   const renderKey = (key: Key, className: string) => (
     <button
       key={key.id}
       className={`${className} ${key.kind ?? ''}`}
       data-pressed={flash === key.id || undefined}
       aria-label={key.aria}
-      aria-pressed={key.action.type === 'operator' ? state.waitingForOperand && state.pendingOperator === key.action.value : undefined}
+      aria-pressed={key.kind === 'operator' ? state.answer === null && lastToken?.type === 'op' && lastToken.value === key.id : undefined}
       onClick={() => run(key.action)}
     >
       {keyFace(key)}
     </button>
   )
 
+  const expression = formatTokens(state.tokens)
+  const answer = state.answer === null ? null : formatNumber(state.answer)
+  const pending = preview(state, angle)
   // The newest entry is already on screen right after "=", so the tape starts below it.
-  const alreadyShown = state.justEvaluated && history[0]?.result === state.display ? 1 : 0
-  const tape = docked ? [] : history.slice(alreadyShown, alreadyShown + 3).reverse()
+  const alreadyShown = answer !== null && history[0]?.expression === `${expression} =` ? 1 : 0
+  const tape = wide ? [] : history.slice(alreadyShown, alreadyShown + 3).reverse()
+
+  const angleToggle = (
+    <button className="angle-toggle" onClick={() => setAngle(angle === 'deg' ? 'rad' : 'deg')} aria-label={angle === 'deg' ? 'الزوايا بالدرجات، التبديل إلى الراديان' : 'الزوايا بالراديان، التبديل إلى الدرجات'}>
+      {angle === 'deg' ? 'درجات' : 'راديان'}
+    </button>
+  )
 
   return (
     <div
-      className={`app ${scientific ? 'with-scientific' : ''}`}
+      className={`app ${wide ? 'web' : 'phone'} ${!wide && scientific ? 'with-scientific' : ''}`}
       // A tap must not leave focus on a button, or the next Enter would press it again instead of "=".
       onMouseDown={(event) => { if ((event.target as HTMLElement).closest('button')) event.preventDefault() }}
     >
@@ -166,7 +203,7 @@ function App() {
           <button className="icon-button" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')} aria-label={theme === 'dark' ? 'تفعيل الوضع الفاتح' : 'تفعيل الوضع الداكن'}>
             <Icon name={theme === 'dark' ? 'sun' : 'moon'} />
           </button>
-          {!docked && (
+          {!wide && (
             <button ref={historyButton} className="icon-button" onClick={() => setSheetOpen(true)} aria-label="فتح سجل العمليات" aria-expanded={sheetOpen}>
               <Icon name="history" />
             </button>
@@ -176,36 +213,51 @@ function App() {
 
       <main className="workspace">
         <section className="calculator" aria-label="حاسبة ناوي" inert={sheetActive}>
-          <Display state={state} preview={preview(state)} tape={tape} digits={digits} onRecall={reuseResult} onCopy={() => copy(state.display)} />
+          <Display
+            above={answer === null ? '' : `${expression} =`}
+            main={answer === null ? expression || '0' : answer.replace(/^-/, '−')}
+            preview={pending === null ? null : formatNumber(pending).replace(/^-/, '−')}
+            error={state.error}
+            tape={tape}
+            digits={digits}
+            onRecall={reuseResult}
+            onCopy={copyCurrent}
+            onBackspace={() => run({ type: 'backspace' })}
+          />
 
-          <div className="mode-row">
-            <div className="segmented" role="group" aria-label="نوع الحاسبة">
-              <button aria-pressed={!scientific} onClick={() => setScientific(false)}>أساسية</button>
-              <button aria-pressed={scientific} onClick={() => setScientific(true)}>علمية</button>
+          {wide ? (
+            <div className="function-panel" role="group" aria-label="الدوال العلمية">
+              {desktopFunctions.map((key) => renderKey(key, 'function-key'))}
+              {angleToggle}
             </div>
-            {scientific && (
-              <button className="angle-toggle" onClick={() => setAngle(angle === 'deg' ? 'rad' : 'deg')} aria-label={angle === 'deg' ? 'الزوايا بالدرجات، التبديل إلى الراديان' : 'الزوايا بالراديان، التبديل إلى الدرجات'}>
-                {angle === 'deg' ? 'درجات' : 'راديان'}
-              </button>
-            )}
-          </div>
-
-          {scientific && (
-            <div className="scientific-pad" role="group" aria-label="الدوال العلمية">
-              {scientificKeys(angle === 'deg').map((key) => renderKey(key, 'scientific-key'))}
-            </div>
+          ) : (
+            <>
+              <div className="mode-row">
+                <div className="segmented" role="group" aria-label="نوع الحاسبة">
+                  <button aria-pressed={!scientific} onClick={() => setScientific(false)}>أساسية</button>
+                  <button aria-pressed={scientific} onClick={() => setScientific(true)}>علمية</button>
+                </div>
+                {scientific && angleToggle}
+              </div>
+              {scientific && (
+                <div className="scientific-pad" role="group" aria-label="الدوال العلمية">
+                  {phoneFunctions.map((key) => renderKey(key, 'function-key'))}
+                </div>
+              )}
+            </>
           )}
 
-          <div className="keypad">{keys.map((key) => renderKey(key, 'key'))}</div>
+          <div className="keypad">{keypad.map((key) => renderKey(key, 'key'))}</div>
         </section>
 
         <HistoryPanel
           history={history}
           digits={digits}
-          docked={docked}
+          docked={wide}
           open={sheetActive}
           canUndo={cleared.length > 0}
           onClose={closeSheet}
+          footer={wide ? <Shortcuts /> : undefined}
           onRecall={reuseResult}
           onCopy={copy}
           onClear={() => { setCleared(history); saveHistory([]) }}

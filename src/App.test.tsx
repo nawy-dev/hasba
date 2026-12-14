@@ -55,4 +55,46 @@ describe('calculator screen', () => {
     expect(result()).toBe('42')
     expect(screen.queryByRole('dialog', { hidden: false })?.classList.contains('open')).not.toBe(true)
   })
+
+  it('follows the order of operations and brackets typed on the keyboard', () => {
+    render(<App />)
+    type('2', '+', '3', '*', '4', 'Enter')
+    expect(result()).toBe('14')
+    type('Escape', '(', '2', '+', '3', ')', '*', '4', 'Enter')
+    expect(result()).toBe('20')
+    expect(document.querySelector('.above')?.textContent).toBe('(2 + 3) × 4 =')
+  })
+
+  it('evaluates a pasted expression and rejects pasted words', () => {
+    render(<App />)
+    const paste = (text: string) => fireEvent.paste(window, { clipboardData: { getData: () => text } })
+    paste('1,250 × 2 + 2,5')
+    expect(screen.getByTestId('preview').textContent).toBe('= 2,502.5')
+    paste('hello')
+    expect(result()).toBe('1,250 × 2 + 2.5')
+  })
+})
+
+describe('web layout', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    window.matchMedia = ((query: string) => ({
+      matches: query.includes('min-width'), media: query, addEventListener: () => {}, removeEventListener: () => {},
+    })) as unknown as typeof window.matchMedia
+  })
+  afterEach(() => {
+    cleanup()
+    Reflect.deleteProperty(window, 'matchMedia')
+  })
+
+  it('shows functions and history beside the keypad without toggles', () => {
+    render(<App />)
+    expect(screen.getByRole('group', { name: 'الدوال العلمية' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'علمية' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'فتح سجل العمليات' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'المضروب' }))
+    fireEvent.click(screen.getByRole('button', { name: 'خمسة' }))
+    fireEvent.click(screen.getByRole('button', { name: 'المضروب' }))
+    expect(screen.getByTestId('preview').textContent).toBe('= 120')
+  })
 })

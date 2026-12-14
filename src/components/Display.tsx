@@ -1,27 +1,38 @@
-import type { CSSProperties } from 'react'
-import type { CalculatorError, CalculatorState } from '../lib/calculator'
+import { useEffect, useRef, type CSSProperties } from 'react'
+import type { CalculatorError } from '../lib/calculator'
 import { formatForScreen, type DigitStyle } from '../lib/format'
 import type { HistoryItem } from '../lib/storage'
 import { Icon } from './Icon'
 
 const errorMessages: Record<CalculatorError, string> = {
   'divide-by-zero': 'لا يمكن القسمة على صفر',
-  domain: 'الدالة غير معرّفة لهذا الرقم',
+  domain: 'العملية غير معرّفة لهذا الرقم',
   overflow: 'النتيجة أكبر مما يمكن عرضه',
 }
 
 type Props = {
-  state: CalculatorState
+  /** The finished calculation, shown above the answer after "=". */
+  above: string
+  /** The expression being written, or the answer. */
+  main: string
   preview: string | null
+  error: CalculatorError | null
   tape: HistoryItem[]
   digits: DigitStyle
-  onRecall: (result: string) => void
+  onRecall: (item: HistoryItem) => void
   onCopy: () => void
+  onBackspace: () => void
 }
 
-export function Display({ state, preview, tape, digits, onRecall, onCopy }: Props) {
+export function Display({ above, main, preview, error, tape, digits, onRecall, onCopy, onBackspace }: Props) {
   const show = (text: string) => formatForScreen(text, digits)
-  const value = show(state.display)
+  const value = show(main)
+  const output = useRef<HTMLOutputElement>(null)
+
+  // A long expression wraps; keep the part being typed in view.
+  useEffect(() => {
+    if (output.current) output.current.scrollTop = output.current.scrollHeight
+  }, [value])
 
   return (
     <div className="screen">
@@ -29,7 +40,7 @@ export function Display({ state, preview, tape, digits, onRecall, onCopy }: Prop
         <ol className="tape" aria-label="آخر العمليات">
           {tape.map((item) => (
             <li key={item.time}>
-              <button onClick={() => onRecall(item.result)} aria-label={`استخدام النتيجة ${show(item.result)}`}>
+              <button onClick={() => onRecall(item)} aria-label={`استخدام النتيجة ${show(item.result)}`}>
                 <span className="num">{show(item.expression.replace(/ =$/, ''))}</span>
                 <strong className="num">{show(item.result)}</strong>
               </button>
@@ -38,24 +49,15 @@ export function Display({ state, preview, tape, digits, onRecall, onCopy }: Prop
         </ol>
       )}
       <div className="current">
-        <div className="expression num">{show(state.expression)}</div>
-        {state.error ? (
-          <output className="error-message" aria-live="assertive">{errorMessages[state.error]}</output>
-        ) : (
-          <output
-            className="result num"
-            style={{ '--chars': Math.max(value.length, 1) } as CSSProperties}
-            aria-live="polite"
-            onClick={onCopy}
-          >
-            {value}
-          </output>
-        )}
+        <div className="above num">{show(above)}</div>
+        <output ref={output} className="result num" style={{ '--chars': Math.max(value.length, 1) } as CSSProperties} aria-live="polite">
+          {value}
+        </output>
+        {error && <p className="error-message" role="alert">{errorMessages[error]}</p>}
         <div className="under-result">
-          {!state.error && (
-            <button className="icon-button copy-button" onClick={onCopy} aria-label="نسخ النتيجة"><Icon name="copy" /></button>
-          )}
-          {preview !== null && <span className="preview num" data-testid="preview">= {show(preview)}</span>}
+          <button className="icon-button" onClick={onCopy} aria-label="نسخ النتيجة"><Icon name="copy" /></button>
+          <span className="preview num" data-testid="preview">{preview !== null && `= ${show(preview)}`}</span>
+          <button className="icon-button backspace-button" onClick={onBackspace} aria-label="حذف"><Icon name="backspace" /></button>
         </div>
       </div>
     </div>
