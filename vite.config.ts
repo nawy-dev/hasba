@@ -3,7 +3,8 @@ import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
 
 export default defineConfig({
-  base: '/nawy-calc/',
+  // Relative paths, so the build works at a domain root and under a sub-folder alike.
+  base: './',
   plugins: [
     react(),
     VitePWA({
@@ -15,8 +16,8 @@ export default defineConfig({
         description: 'حاسبة عربية سريعة وواضحة',
         lang: 'ar',
         dir: 'rtl',
-        start_url: '/nawy-calc/',
-        scope: '/nawy-calc/',
+        start_url: './',
+        scope: './',
         display: 'standalone',
         background_color: '#f4f1eb',
         theme_color: '#f4f1eb',
@@ -26,7 +27,7 @@ export default defineConfig({
         ],
       },
       workbox: {
-        navigateFallback: '/nawy-calc/index.html',
+        navigateFallback: 'index.html',
         cleanupOutdatedCaches: true,
         // Fonts are self-hosted and precached so the app looks the same offline.
         globPatterns: ['**/*.{js,css,html,woff2}'],
