@@ -67,7 +67,7 @@ button:focus-visible { outline: 3px solid var(--accent-ink); outline-offset: 2px
 .topbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .brand { display: flex; align-items: center; gap: 10px; }
 .brand-mark { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 10px; background: var(--ink); color: var(--page); font-size: 19px; font-weight: 700; }
-.brand h1 { font-size: 16px; font-weight: 600; direction: ltr; }
+.brand h1 { font-size: 16px; font-weight: 600; }
 .top-actions { display: flex; gap: 2px; }
 .icon-button { display: inline-grid; place-items: center; width: 44px; height: 44px; flex: none; border-radius: 12px; color: var(--muted); }
 .icon-button:hover { color: var(--ink); background: var(--surface); }

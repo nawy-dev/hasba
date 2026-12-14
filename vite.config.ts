@@ -10,8 +10,8 @@ export default defineConfig({
       registerType: 'autoUpdate',
       includeAssets: ['icon.svg', 'icon-192.png', 'icon-512.png'],
       manifest: {
-        name: 'Nawy Calc',
-        short_name: 'Nawy Calc',
+        name: 'حاسبة ناوي',
+        short_name: 'حاسبة ناوي',
         description: 'حاسبة عربية سريعة وواضحة',
         lang: 'ar',
         dir: 'rtl',
