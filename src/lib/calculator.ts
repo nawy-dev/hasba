@@ -1,155 +1,188 @@
-export type Operator = '+' | '−' | '×' | '÷'
-export type ScientificFunction = 'sin' | 'cos' | 'tan' | 'ln' | 'log' | 'sqrt' | 'square' | 'inverse'
+/** What each key does to the expression being written. */
+import {
+  complete, endsWithValue, formatNumber, openParentheses, solve,
+  type AngleMode, type CalculatorError, type Constant, type MathFunction, type Operator, type Postfix, type Token,
+} from './expression'
+
+export type { AngleMode, CalculatorError, Constant, MathFunction, Operator, Postfix } from './expression'
 
 export type CalculatorState = {
-  display: string
-  storedValue: number | null
-  pendingOperator: Operator | null
-  waitingForOperand: boolean
-  expression: string
-  justEvaluated: boolean
+  tokens: Token[]
+  /** Set once "=" is pressed; `tokens` then holds the calculation that produced it. */
+  answer: number | null
+  error: CalculatorError | null
 }
 
-export const createInitialState = (): CalculatorState => ({
-  display: '0',
-  storedValue: null,
-  pendingOperator: null,
-  waitingForOperand: false,
-  expression: '',
-  justEvaluated: false,
-})
+const MAX_DIGITS = 15
+const MAX_TOKENS = 200
 
-const MAX_DIGITS = 16
+export const createInitialState = (): CalculatorState => ({ tokens: [], answer: null, error: null })
 
-const formatNumber = (value: number): string => {
-  if (!Number.isFinite(value)) return 'خطأ'
-  if (Object.is(value, -0)) return '0'
-  const rounded = Number.parseFloat(value.toPrecision(12))
-  return String(rounded)
-}
+const valueToken = (value: number): Token => ({ type: 'num', text: formatNumber(value), exact: value })
+const times: Token = { type: 'op', value: '×' }
 
-const numericDisplay = (display: string): number => Number(display.replace(',', '.'))
+const editing = (tokens: Token[]): CalculatorState => ({ tokens, answer: null, error: null })
 
-const calculate = (left: number, operator: Operator, right: number): number => {
-  switch (operator) {
-    case '+': return left + right
-    case '−': return left - right
-    case '×': return left * right
-    case '÷': return right === 0 ? Number.NaN : left / right
-  }
-}
+/** The expression that a key continues: after "=", that is the answer itself. */
+const continued = (state: CalculatorState): Token[] =>
+  state.answer === null ? state.tokens : [valueToken(state.answer)]
 
-const scientificLabel: Record<ScientificFunction, string> = {
-  sin: 'sin°', cos: 'cos°', tan: 'tan°', ln: 'ln', log: 'log', sqrt: '√', square: 'x²', inverse: '1/x',
-}
+const update = (state: CalculatorState, tokens: Token[]): CalculatorState =>
+  tokens.length > MAX_TOKENS ? state : editing(tokens)
 
-const scientificValue = (value: number, fn: ScientificFunction): number => {
-  switch (fn) {
-    case 'sin': return Math.sin(value * Math.PI / 180)
-    case 'cos': return Math.cos(value * Math.PI / 180)
-    case 'tan': return Math.abs(Math.cos(value * Math.PI / 180)) < 1e-12 ? Number.NaN : Math.tan(value * Math.PI / 180)
-    case 'ln': return value > 0 ? Math.log(value) : Number.NaN
-    case 'log': return value > 0 ? Math.log10(value) : Number.NaN
-    case 'sqrt': return value >= 0 ? Math.sqrt(value) : Number.NaN
-    case 'square': return value ** 2
-    case 'inverse': return value === 0 ? Number.NaN : 1 / value
-  }
-}
-
-const recover = (): CalculatorState => createInitialState()
+/** Adds a new value, writing the implied "×" so that what you see is what is computed. */
+const append = (tokens: Token[], token: Token): Token[] =>
+  endsWithValue(tokens) ? [...tokens, times, token] : [...tokens, token]
 
 export function inputDigit(state: CalculatorState, digit: string): CalculatorState {
-  if (!/^\d$/.test(digit) || state.display === 'خطأ') return recover()
-  if (state.justEvaluated) return { ...createInitialState(), display: digit }
-  if (state.waitingForOperand) return { ...state, display: digit, waitingForOperand: false }
-  if (state.display.replace('-', '').replace('.', '').length >= MAX_DIGITS) return state
-  return { ...state, display: state.display === '0' ? digit : `${state.display}${digit}` }
+  if (!/^\d$/.test(digit)) return state
+  const tokens = state.answer === null ? state.tokens : []
+  const last = tokens.at(-1)
+  if (last?.type !== 'num') return update(state, append(tokens, { type: 'num', text: digit }))
+  const replace = last.exact !== undefined || last.text === '0'
+  if (!replace && last.text.replace('.', '').length >= MAX_DIGITS) return state
+  return editing([...tokens.slice(0, -1), { type: 'num', text: replace ? digit : last.text + digit }])
 }
 
 export function inputDecimal(state: CalculatorState): CalculatorState {
-  if (state.justEvaluated || state.display === 'خطأ') return { ...createInitialState(), display: '0.' }
-  if (state.waitingForOperand) return { ...state, display: '0.', waitingForOperand: false }
-  return state.display.includes('.') ? state : { ...state, display: `${state.display}.` }
-}
-
-export function inputConstant(state: CalculatorState, value: number): CalculatorState {
-  if (!Number.isFinite(value)) return recover()
-  return { ...state, display: formatNumber(value), waitingForOperand: false, justEvaluated: false }
-}
-
-export function applyScientific(state: CalculatorState, fn: ScientificFunction): CalculatorState {
-  if (state.display === 'خطأ') return recover()
-  const current = numericDisplay(state.display)
-  const result = scientificValue(current, fn)
-  if (!Number.isFinite(result)) return { ...recover(), display: 'خطأ' }
-  const label = scientificLabel[fn]
-  const hasPendingOperation = state.storedValue !== null && state.pendingOperator !== null
-  const storedValue = state.storedValue ?? 0
-  return {
-    ...state,
-    display: formatNumber(result),
-    waitingForOperand: false,
-    justEvaluated: !hasPendingOperation,
-    expression: hasPendingOperation
-      ? `${formatNumber(storedValue)} ${state.pendingOperator} ${label}(${formatNumber(current)})`
-      : `${label}(${formatNumber(current)})`,
+  const tokens = state.answer === null ? state.tokens : []
+  const last = tokens.at(-1)
+  if (last?.type !== 'num' || last.exact !== undefined) {
+    const start: Token = { type: 'num', text: '0.' }
+    return update(state, last?.type === 'num' ? [...tokens.slice(0, -1), start] : append(tokens, start))
   }
+  return last.text.includes('.') ? state : editing([...tokens.slice(0, -1), { type: 'num', text: `${last.text}.` }])
 }
 
-export function chooseOperator(state: CalculatorState, operator: Operator): CalculatorState {
-  if (state.display === 'خطأ') return recover()
-  const current = numericDisplay(state.display)
-  if (state.storedValue === null) {
-    return { ...state, storedValue: current, pendingOperator: operator, waitingForOperand: true, expression: `${formatNumber(current)} ${operator}`, justEvaluated: false }
+export function inputOperator(state: CalculatorState, value: Operator): CalculatorState {
+  let tokens = continued(state)
+  const token: Token = { type: 'op', value }
+  if (tokens.length === 0) return editing(value === '−' ? [{ type: 'neg' }] : [{ type: 'num', text: '0' }, token])
+  if (endsWithValue(tokens)) return update(state, [...tokens, token])
+  if (tokens.at(-1)!.type === 'neg') {
+    if (value === '−') return state
+    tokens = tokens.slice(0, -1)
   }
-  if (state.pendingOperator && !state.waitingForOperand) {
-    const result = calculate(state.storedValue, state.pendingOperator, current)
-    return { ...state, display: formatNumber(result), storedValue: result, pendingOperator: operator, waitingForOperand: true, expression: `${formatNumber(result)} ${operator}`, justEvaluated: false }
-  }
-  return { ...state, pendingOperator: operator, expression: `${formatNumber(state.storedValue)} ${operator}` }
+  const last = tokens.at(-1)
+  if (!last || last.type === 'open') return value === '−' ? editing([...tokens, { type: 'neg' }]) : editing(tokens)
+  // "5 × −3": a minus after ×, ÷ or ^ is a sign, not a new operator.
+  if (last.type === 'op' && value === '−' && ['×', '÷', '^'].includes(last.value)) return update(state, [...tokens, { type: 'neg' }])
+  return editing([...tokens.slice(0, -1), token])
 }
 
-export function applyPercent(state: CalculatorState): CalculatorState {
-  if (state.display === 'خطأ') return recover()
-  const current = numericDisplay(state.display)
-  const percent = state.storedValue !== null && state.pendingOperator !== null && !['×', '÷'].includes(state.pendingOperator)
-    ? current * (state.storedValue / 100)
-    : current / 100
-  return { ...state, display: formatNumber(percent), waitingForOperand: false, justEvaluated: false }
+export function openParenthesis(state: CalculatorState): CalculatorState {
+  const tokens = state.answer === null ? state.tokens : []
+  return update(state, append(tokens, { type: 'open' }))
+}
+
+export function closeParenthesis(state: CalculatorState): CalculatorState {
+  if (state.answer !== null || openParentheses(state.tokens) === 0 || !endsWithValue(state.tokens)) return state
+  return update(state, [...state.tokens, { type: 'close' }])
+}
+
+/** The single "( )" key: closes when there is something to close, opens otherwise. */
+export const toggleParenthesis = (state: CalculatorState): CalculatorState =>
+  state.answer === null && openParentheses(state.tokens) > 0 && endsWithValue(state.tokens)
+    ? closeParenthesis(state)
+    : openParenthesis(state)
+
+export function inputConstant(state: CalculatorState, name: Constant): CalculatorState {
+  const tokens = state.answer === null ? state.tokens : []
+  return update(state, append(tokens, { type: 'const', name }))
+}
+
+/** Puts an earlier result into the expression, replacing the number being typed. */
+export function recall(state: CalculatorState, value: number): CalculatorState {
+  if (!Number.isFinite(value)) return state
+  let tokens = state.answer === null ? state.tokens : []
+  if (tokens.at(-1)?.type === 'num') tokens = tokens.slice(0, -1)
+  return update(state, append(tokens, valueToken(value)))
+}
+
+/** Index where the last value starts: a number, a constant or a whole bracketed group. */
+function valueStart(tokens: Token[]): number {
+  let index = tokens.length - 1
+  while (tokens[index]?.type === 'post') index--
+  if (tokens[index]?.type !== 'close') return index
+  for (let depth = 0; index >= 0; index--) {
+    if (tokens[index].type === 'close') depth++
+    if (tokens[index].type === 'open' && --depth === 0) break
+  }
+  return index
+}
+
+/** "30" then "sin" and "sin" then "30" both give sin(30). */
+export function inputFunction(state: CalculatorState, fn: MathFunction): CalculatorState {
+  const tokens = continued(state)
+  if (!endsWithValue(tokens)) return update(state, [...tokens, { type: 'open', fn }])
+  let start = valueStart(tokens)
+  const value = tokens.slice(start)
+  const first = value[0]
+  const isGroup = first.type === 'open' && !first.fn && value.at(-1)!.type === 'close'
+  // "−4" then "√" asks for √(−4), so a sign typed before the number goes inside.
+  const signed = tokens[start - 1]?.type === 'neg'
+  if (signed) start--
+  const argument = tokens.slice(start)
+  const wrapped: Token[] = isGroup && !signed
+    ? [{ type: 'open', fn }, ...argument.slice(1)]
+    : [{ type: 'open', fn }, ...argument, { type: 'close' }]
+  return update(state, [...tokens.slice(0, start), ...wrapped])
+}
+
+export function inputPostfix(state: CalculatorState, value: Postfix): CalculatorState {
+  const tokens = continued(state)
+  return endsWithValue(tokens) ? update(state, [...tokens, { type: 'post', value }]) : state
 }
 
 export function toggleSign(state: CalculatorState): CalculatorState {
-  if (state.display === 'خطأ' || state.display === '0') return state
-  return { ...state, display: state.display.startsWith('-') ? state.display.slice(1) : `-${state.display}`, justEvaluated: false }
+  const tokens = continued(state)
+  if (!endsWithValue(tokens)) {
+    return update(state, tokens.at(-1)?.type === 'neg' ? tokens.slice(0, -1) : [...tokens, { type: 'neg' }])
+  }
+  const start = valueStart(tokens)
+  if (tokens[start - 1]?.type === 'neg') return editing([...tokens.slice(0, start - 1), ...tokens.slice(start)])
+  const value = tokens[start]
+  if (value.type === 'num' && value.exact !== undefined && value.exact < 0) {
+    return editing([...tokens.slice(0, start), valueToken(-value.exact), ...tokens.slice(start + 1)])
+  }
+  return update(state, [...tokens.slice(0, start), { type: 'neg' }, ...tokens.slice(start)])
 }
 
 export function backspace(state: CalculatorState): CalculatorState {
-  if (state.waitingForOperand || state.justEvaluated || state.display === 'خطأ') return state
-  const next = state.display.length > 1 ? state.display.slice(0, -1) : '0'
-  return { ...state, display: next === '-' ? '0' : next }
+  // After "=" (or an error) the first press goes back to editing the calculation.
+  if (state.answer !== null || state.error) return editing(state.tokens)
+  const last = state.tokens.at(-1)
+  if (!last) return state
+  const rest = state.tokens.slice(0, -1)
+  if (last.type !== 'num' || last.exact !== undefined || last.text.length === 1) return editing(rest)
+  return editing([...rest, { type: 'num', text: last.text.slice(0, -1) }])
 }
 
+/** Removes the whole last number (or symbol), keeping the rest of the expression. */
 export function clearEntry(state: CalculatorState): CalculatorState {
-  return { ...state, display: '0', waitingForOperand: false, justEvaluated: false }
+  return state.answer !== null ? createInitialState() : editing(state.tokens.slice(0, -1))
 }
 
-export function allClear(): CalculatorState {
-  return createInitialState()
+export const allClear = createInitialState
+
+export function evaluate(state: CalculatorState, angle: AngleMode = 'deg'): CalculatorState {
+  if (state.answer !== null) return state
+  const tokens = complete(state.tokens)
+  if (tokens.length === 0) return state
+  const outcome = solve(tokens, angle)
+  // On an error the expression stays as typed, so it can be corrected.
+  return 'error' in outcome ? { ...state, error: outcome.error } : { tokens, answer: outcome.value, error: null }
 }
 
-export function evaluate(state: CalculatorState): CalculatorState {
-  if (state.display === 'خطأ') return recover()
-  if (state.storedValue === null || state.pendingOperator === null) return state
-  const current = numericDisplay(state.display)
-  const result = calculate(state.storedValue, state.pendingOperator, current)
-  return {
-    display: formatNumber(result),
-    storedValue: null,
-    pendingOperator: null,
-    waitingForOperand: true,
-    expression: `${formatNumber(state.storedValue)} ${state.pendingOperator} ${formatNumber(current)} =`,
-    justEvaluated: true,
-  }
+/** The result so far, or null when there is nothing worth showing yet. */
+export function preview(state: CalculatorState, angle: AngleMode = 'deg'): number | null {
+  if (state.answer !== null || state.error) return null
+  const tokens = complete(state.tokens)
+  if (tokens.every((token) => token.type === 'num' || token.type === 'neg')) return null
+  const outcome = solve(tokens, angle)
+  return 'value' in outcome ? outcome.value : null
 }
 
-export const isError = (state: CalculatorState): boolean => state.display === 'خطأ'
+/** True when "=" has a calculation to record, not just a lone number. */
+export const isCalculation = (state: CalculatorState): boolean =>
+  complete(state.tokens).some((token) => token.type !== 'num' && token.type !== 'neg')

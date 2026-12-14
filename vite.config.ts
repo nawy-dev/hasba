@@ -28,6 +28,9 @@ export default defineConfig({
       workbox: {
         navigateFallback: '/nawy-calc/index.html',
         cleanupOutdatedCaches: true,
+        // Fonts are self-hosted and precached so the app looks the same offline.
+        globPatterns: ['**/*.{js,css,html,woff2}'],
+        globIgnores: ['**/*vietnamese*'],
       },
     }),
   ],
