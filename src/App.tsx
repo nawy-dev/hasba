@@ -1,15 +1,24 @@
-import { useEffect, useMemo, useReducer, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { Display } from './components/Display'
+import { HistoryPanel } from './components/HistoryPanel'
+import { Icon } from './components/Icon'
+import { keyIdFor, keys, scientificKeys, type Action, type Key } from './components/keys'
 import {
   allClear, applyPercent, applyScientific, backspace, chooseOperator, clearEntry, createInitialState,
-  evaluate, inputConstant, inputDecimal, inputDigit, toggleSign, type CalculatorState, type Operator,
-  type ScientificFunction,
+  evaluate, inputConstant, inputDecimal, inputDigit, preview, recall, toggleSign,
+  type AngleMode, type CalculatorState,
 } from './lib/calculator'
+import { copyText } from './lib/clipboard'
+import { formatForScreen, localizeDigits, toLatinDigits, type DigitStyle } from './lib/format'
+import { HISTORY_LIMIT, readHistory, readSetting, writeHistory, writeSetting, type HistoryItem } from './lib/storage'
+import { useMediaQuery } from './lib/useMediaQuery'
 
-type HistoryItem = { expression: string; result: string; time: number }
-type Action = { type: 'digit'; value: string } | { type: 'decimal' } | { type: 'operator'; value: Operator } | { type: 'percent' } | { type: 'sign' } | { type: 'backspace' } | { type: 'clear' } | { type: 'allClear' } | { type: 'equals' } | { type: 'scientific'; value: ScientificFunction } | { type: 'constant'; value: number }
-const THEME_STORAGE_KEY = 'nawy-calc-theme-v2'
+const THEME_KEY = 'nawy-calc-theme-v2'
+const DIGITS_KEY = 'nawy-calc-digits'
+const SCIENTIFIC_KEY = 'nawy-calc-scientific'
+const ANGLE_KEY = 'nawy-calc-angle'
 
-function reducer(state: CalculatorState, action: Action): CalculatorState {
+function reduce(state: CalculatorState, action: Action, angle: AngleMode): CalculatorState {
   switch (action.type) {
     case 'digit': return inputDigit(state, action.value)
     case 'decimal': return inputDecimal(state)
@@ -20,135 +29,192 @@ function reducer(state: CalculatorState, action: Action): CalculatorState {
     case 'clear': return clearEntry(state)
     case 'allClear': return allClear()
     case 'equals': return evaluate(state)
-    case 'scientific': return applyScientific(state, action.value)
+    case 'scientific': return applyScientific(state, action.value, angle)
     case 'constant': return inputConstant(state, action.value)
+    case 'recall': return recall(state, action.value)
   }
 }
 
-const initialHistory = (): HistoryItem[] => {
-  try { return JSON.parse(localStorage.getItem('nawy-calc-history') ?? '[]') as HistoryItem[] } catch { return [] }
+const initialTheme = (): 'light' | 'dark' => {
+  const stored = readSetting(THEME_KEY)
+  if (stored === 'light' || stored === 'dark') return stored
+  return window.matchMedia?.('(prefers-color-scheme: light)').matches ? 'light' : 'dark'
 }
 
-const buttons: { label: string; action: Action; kind?: string; key?: string; aria: string }[] = [
-  { label: 'C', action: { type: 'allClear' }, kind: 'utility clear-key', key: 'Escape', aria: 'مسح الكل' },
-  { label: '⌫', action: { type: 'backspace' }, kind: 'utility', key: 'Backspace', aria: 'حذف الرقم الأخير' },
-  { label: '%', action: { type: 'percent' }, kind: 'utility', key: '%', aria: 'نسبة مئوية' },
-  { label: '÷', action: { type: 'operator', value: '÷' }, kind: 'operator', key: '/', aria: 'قسمة' },
-  { label: '7', action: { type: 'digit', value: '7' }, key: '7', aria: 'سبعة' },
-  { label: '8', action: { type: 'digit', value: '8' }, key: '8', aria: 'ثمانية' },
-  { label: '9', action: { type: 'digit', value: '9' }, key: '9', aria: 'تسعة' },
-  { label: '×', action: { type: 'operator', value: '×' }, kind: 'operator', key: '*', aria: 'ضرب' },
-  { label: '4', action: { type: 'digit', value: '4' }, key: '4', aria: 'أربعة' },
-  { label: '5', action: { type: 'digit', value: '5' }, key: '5', aria: 'خمسة' },
-  { label: '6', action: { type: 'digit', value: '6' }, key: '6', aria: 'ستة' },
-  { label: '−', action: { type: 'operator', value: '−' }, kind: 'operator', key: '-', aria: 'طرح' },
-  { label: '1', action: { type: 'digit', value: '1' }, key: '1', aria: 'واحد' },
-  { label: '2', action: { type: 'digit', value: '2' }, key: '2', aria: 'اثنان' },
-  { label: '3', action: { type: 'digit', value: '3' }, key: '3', aria: 'ثلاثة' },
-  { label: '+', action: { type: 'operator', value: '+' }, kind: 'operator', key: '+', aria: 'جمع' },
-  { label: '±', action: { type: 'sign' }, kind: 'utility', key: 'n', aria: 'تغيير الإشارة' },
-  { label: '0', action: { type: 'digit', value: '0' }, key: '0', aria: 'صفر' },
-  { label: '٫', action: { type: 'decimal' }, key: '.', aria: 'فاصلة عشرية' },
-  { label: '=', action: { type: 'equals' }, kind: 'equals', key: 'Enter', aria: 'يساوي' },
-]
-
-const scientificButtons: { label: string; action: Action; aria: string; kind?: string }[] = [
-  { label: 'sin°', action: { type: 'scientific', value: 'sin' }, aria: 'جيب بالدرجات' },
-  { label: 'cos°', action: { type: 'scientific', value: 'cos' }, aria: 'جيب تمام بالدرجات' },
-  { label: 'tan°', action: { type: 'scientific', value: 'tan' }, aria: 'ظل بالدرجات' },
-  { label: '√', action: { type: 'scientific', value: 'sqrt' }, aria: 'الجذر التربيعي' },
-  { label: 'ln', action: { type: 'scientific', value: 'ln' }, aria: 'اللوغاريتم الطبيعي' },
-  { label: 'log', action: { type: 'scientific', value: 'log' }, aria: 'اللوغاريتم العشري' },
-  { label: 'x²', action: { type: 'scientific', value: 'square' }, aria: 'التربيع' },
-  { label: '1/x', action: { type: 'scientific', value: 'inverse' }, aria: 'المقلوب' },
-  { label: 'π', action: { type: 'constant', value: Math.PI }, kind: 'constant', aria: 'باي' },
-  { label: 'e', action: { type: 'constant', value: Math.E }, kind: 'constant', aria: 'ثابت أويلر' },
-]
-
 function App() {
-  const [state, dispatch] = useReducer(reducer, undefined, createInitialState)
-  const [history, setHistory] = useState<HistoryItem[]>(initialHistory)
-  const [showHistory, setShowHistory] = useState(false)
-  const [scientificOpen, setScientificOpen] = useState(false)
-  const [dark, setDark] = useState(() => localStorage.getItem(THEME_STORAGE_KEY) !== 'light')
-  const [copyFeedback, setCopyFeedback] = useState('')
+  const [state, setState] = useState(createInitialState)
+  const [history, setHistory] = useState(readHistory)
+  const [cleared, setCleared] = useState<HistoryItem[]>([])
+  const [sheetOpen, setSheetOpen] = useState(false)
+  const [scientific, setScientific] = useState(() => readSetting(SCIENTIFIC_KEY) === 'on')
+  const [angle, setAngle] = useState<AngleMode>(() => readSetting(ANGLE_KEY) === 'rad' ? 'rad' : 'deg')
+  const [digits, setDigits] = useState<DigitStyle>(() => readSetting(DIGITS_KEY) === 'arabic' ? 'arabic' : 'latin')
+  const [theme, setTheme] = useState(initialTheme)
+  const [toast, setToast] = useState({ text: '', visible: false })
+  const [flash, setFlash] = useState('')
+  const toastTimer = useRef<number>(undefined)
+  const flashTimer = useRef<number>(undefined)
+  const historyButton = useRef<HTMLButtonElement>(null)
+  const docked = useMediaQuery('(min-width: 900px) and (min-height: 521px)')
+  const sheetActive = sheetOpen && !docked
 
   useEffect(() => {
-    document.documentElement.dataset.theme = dark ? 'dark' : 'light'
-    localStorage.setItem(THEME_STORAGE_KEY, dark ? 'dark' : 'light')
-  }, [dark])
+    document.documentElement.dataset.theme = theme
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#000000' : '#f4f1eb')
+    writeSetting(THEME_KEY, theme)
+  }, [theme])
+  useEffect(() => writeSetting(DIGITS_KEY, digits), [digits])
+  useEffect(() => writeSetting(SCIENTIFIC_KEY, scientific ? 'on' : 'off'), [scientific])
+  useEffect(() => writeSetting(ANGLE_KEY, angle), [angle])
+
+  const saveHistory = (next: HistoryItem[]) => {
+    setHistory(next)
+    writeHistory(next)
+  }
+
+  const run = (action: Action) => {
+    const next = reduce(state, action, angle)
+    const finished = (action.type === 'equals' && state.pendingOperator) || (action.type === 'scientific' && !state.pendingOperator)
+    if (finished && !next.error && next.expression) {
+      const time = Math.max(Date.now(), (history[0]?.time ?? 0) + 1)
+      const expression = next.expression.endsWith('=') ? next.expression : `${next.expression} =`
+      saveHistory([{ expression, result: next.display, time }, ...history].slice(0, HISTORY_LIMIT))
+    }
+    setState(next)
+  }
+
+  const closeSheet = () => {
+    setSheetOpen(false)
+    // The trigger is still inert during this render, so focus it on the next frame.
+    requestAnimationFrame(() => historyButton.current?.focus({ preventScroll: true }))
+  }
+
+  const reuseResult = (result: string) => {
+    run({ type: 'recall', value: result })
+    if (sheetActive) closeSheet()
+  }
+
+  const copy = async (result: string) => {
+    const copied = await copyText(result)
+    window.clearTimeout(toastTimer.current)
+    setToast({ text: copied ? `تم نسخ ${formatForScreen(result, digits)}` : 'تعذّر النسخ من هذا المتصفح', visible: true })
+    toastTimer.current = window.setTimeout(() => setToast((current) => ({ ...current, visible: false })), 1800)
+  }
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      const key = event.key
-      const button = buttons.find((item) => item.key === key)
-      if (!button && key !== 'c' && key !== 'C') return
+      if (event.ctrlKey || event.metaKey || event.altKey) return
+      if (sheetActive) {
+        if (event.key === 'Escape') closeSheet()
+        return
+      }
+      // Enter and Space on a focused control must keep activating that control.
+      if ((event.key === 'Enter' || event.key === ' ') && (event.target as HTMLElement).closest?.('button')) return
+      const key = toLatinDigits(event.key)
+      const isClearEntry = key === 'c' || key === 'C' || key === 'Delete'
+      const id = isClearEntry ? 'clear' : keyIdFor(key)
+      if (!id) return
       event.preventDefault()
-      dispatch(button?.action ?? { type: 'clear' })
+      run(isClearEntry ? { type: 'clear' } : keys.find((item) => item.id === id)!.action)
+      window.clearTimeout(flashTimer.current)
+      setFlash(id)
+      flashTimer.current = window.setTimeout(() => setFlash(''), 120)
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [])
+  })
 
-  const expression = state.expression || (state.pendingOperator ? `${state.storedValue} ${state.pendingOperator}` : 'حسابك يبدأ من هنا')
-  const formattedDisplay = useMemo(() => state.display.replace('.', '٫'), [state.display])
-  const displayLength = state.display.replace('-', '').replace('.', '').length
-  const displayScale = displayLength > 12 ? 'compact' : displayLength > 9 ? 'medium' : ''
-
-  const run = (action: Action) => {
-    if (action.type === 'equals' && state.pendingOperator) {
-      const next = evaluate(state)
-      if (next.expression && next.display !== 'خطأ') {
-        const item = { expression: next.expression, result: next.display, time: Date.now() }
-        const nextHistory = [item, ...history].slice(0, 20)
-        setHistory(nextHistory)
-        localStorage.setItem('nawy-calc-history', JSON.stringify(nextHistory))
-      }
-    }
-    dispatch(action)
+  const keyFace = (key: Key) => {
+    if (key.id === 'backspace') return <Icon name="backspace" />
+    if (key.action.type === 'scientific') return key.label
+    if (key.id === 'decimal' && digits === 'arabic') return '٫'
+    return localizeDigits(key.label, digits)
   }
 
-  const copyResult = (result: string) => {
-    navigator.clipboard?.writeText(result)
-    setCopyFeedback('تم النسخ')
-    window.setTimeout(() => setCopyFeedback(''), 1600)
-  }
+  const renderKey = (key: Key, className: string) => (
+    <button
+      key={key.id}
+      className={`${className} ${key.kind ?? ''}`}
+      data-pressed={flash === key.id || undefined}
+      aria-label={key.aria}
+      aria-pressed={key.action.type === 'operator' ? state.waitingForOperand && state.pendingOperator === key.action.value : undefined}
+      onClick={() => run(key.action)}
+    >
+      {keyFace(key)}
+    </button>
+  )
+
+  // The newest entry is already on screen right after "=", so the tape starts below it.
+  const alreadyShown = state.justEvaluated && history[0]?.result === state.display ? 1 : 0
+  const tape = docked ? [] : history.slice(alreadyShown, alreadyShown + 3).reverse()
 
   return (
-    <main className="app-shell">
-      <header className="topbar">
-        <div className="brand-lockup"><span className="brand-mark">ن</span><div><strong>Nawy Calc</strong><span>أدوات حساب بسيطة، بالعربي</span></div></div>
+    <div
+      className={`app ${scientific ? 'with-scientific' : ''}`}
+      // A tap must not leave focus on a button, or the next Enter would press it again instead of "=".
+      onMouseDown={(event) => { if ((event.target as HTMLElement).closest('button')) event.preventDefault() }}
+    >
+      <header className="topbar" inert={sheetActive}>
+        <div className="brand">
+          <span className="brand-mark" aria-hidden="true">ن</span>
+          <h1>Nawy Calc</h1>
+        </div>
         <div className="top-actions">
-          <button className={`action-button ${scientificOpen ? 'active' : ''}`} onClick={() => setScientificOpen((value) => !value)} aria-label={scientificOpen ? 'العودة إلى الحاسبة الأساسية' : 'فتح الآلة الحاسبة العلمية'} aria-pressed={scientificOpen}><span className="action-icon">ƒx</span><span>{scientificOpen ? 'أساسي' : 'علمي'}</span></button>
-          <button className={`action-button ${showHistory ? 'active' : ''}`} onClick={() => setShowHistory((value) => !value)} aria-label="عرض سجل العمليات" aria-pressed={showHistory}><span className="action-icon">⌁</span><span>السجل</span></button>
-          <button className="action-button" onClick={() => setDark((value) => !value)} aria-label={dark ? 'تفعيل الوضع الفاتح' : 'تفعيل الوضع الداكن'}><span className="action-icon">{dark ? '☼' : '◐'}</span><span>{dark ? 'فاتح' : 'داكن'}</span></button>
+          <button className="icon-button digits-button" onClick={() => setDigits(digits === 'latin' ? 'arabic' : 'latin')} aria-label={digits === 'latin' ? 'استخدام الأرقام العربية ١٢٣' : 'استخدام الأرقام 123'}>
+            {digits === 'latin' ? '١٢٣' : '123'}
+          </button>
+          <button className="icon-button" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')} aria-label={theme === 'dark' ? 'تفعيل الوضع الفاتح' : 'تفعيل الوضع الداكن'}>
+            <Icon name={theme === 'dark' ? 'sun' : 'moon'} />
+          </button>
+          {!docked && (
+            <button ref={historyButton} className="icon-button" onClick={() => setSheetOpen(true)} aria-label="فتح سجل العمليات" aria-expanded={sheetOpen}>
+              <Icon name="history" />
+            </button>
+          )}
         </div>
       </header>
 
-      <section className="workspace">
-        <div className="calculator-card" aria-label="حاسبة ناوي">
-          <div className="display-panel">
-            <div className="display-meta"><span className="eyebrow">الحاسبة الأساسية</span><span className="local-badge"><i /> محلي</span></div>
-            <span className="expression" dir="ltr">{expression}</span>
-            <output className={`display ${displayScale}`} dir="ltr" aria-live="polite">{formattedDisplay}</output>
-          </div>
-          {scientificOpen && <div className="scientific-panel" aria-label="الدوال العلمية">
-            {scientificButtons.map((button) => <button key={button.label} className={`scientific-key ${button.kind ?? ''}`} onClick={() => run(button.action)} aria-label={button.aria}>{button.label}</button>)}
-          </div>}
-          <div className="keypad">
-            {buttons.map((button) => <button key={button.label} className={`calc-key ${button.kind ?? ''}`} onClick={() => run(button.action)} aria-label={button.aria}>{button.label}</button>)}
-          </div>
-          <div className="card-footer"><p className="keyboard-hint">استخدم لوحة المفاتيح: الأرقام، <kbd>Enter</kbd> للحساب، <kbd>Esc</kbd> للمسح</p><span className="privacy-note">لا يوجد حساب مطلوب</span></div>
-        </div>
+      <main className="workspace">
+        <section className="calculator" aria-label="حاسبة ناوي" inert={sheetActive}>
+          <Display state={state} preview={preview(state)} tape={tape} digits={digits} onRecall={reuseResult} onCopy={() => copy(state.display)} />
 
-        {showHistory && <aside className="history-panel" aria-label="سجل العمليات">
-          <div className="history-heading"><div><span className="eyebrow">محلي على جهازك</span><h2>السجل</h2></div><button className="text-button" onClick={() => { setHistory([]); localStorage.removeItem('nawy-calc-history') }}>مسح</button></div>
-          {history.length === 0 ? <div className="empty-history"><span>⌁</span><p>لسه مفيش عمليات محفوظة.</p><small>نتائجك تفضل على جهازك فقط.</small></div> : <div className="history-list">{history.map((item) => <button className="history-item" key={item.time} onClick={() => copyResult(item.result)}><span dir="ltr">{item.expression}</span><strong dir="ltr">= {item.result.replace('.', '٫')}</strong><small>اضغط للنسخ</small></button>)}</div>}
-        </aside>}
-      </section>
-      <div className={`copy-feedback ${copyFeedback ? 'visible' : ''}`} role="status">✓ {copyFeedback}</div>
-      <footer className="footer-note"><span>مصمم للعربي أولًا</span><span className="dot">·</span><span>يعمل بدون حساب</span><span className="dot">·</span><span>بياناتك على جهازك</span></footer>
-    </main>
+          <div className="mode-row">
+            <div className="segmented" role="group" aria-label="نوع الحاسبة">
+              <button aria-pressed={!scientific} onClick={() => setScientific(false)}>أساسية</button>
+              <button aria-pressed={scientific} onClick={() => setScientific(true)}>علمية</button>
+            </div>
+            {scientific && (
+              <button className="angle-toggle" onClick={() => setAngle(angle === 'deg' ? 'rad' : 'deg')} aria-label={angle === 'deg' ? 'الزوايا بالدرجات، التبديل إلى الراديان' : 'الزوايا بالراديان، التبديل إلى الدرجات'}>
+                {angle === 'deg' ? 'درجات' : 'راديان'}
+              </button>
+            )}
+          </div>
+
+          {scientific && (
+            <div className="scientific-pad" role="group" aria-label="الدوال العلمية">
+              {scientificKeys(angle === 'deg').map((key) => renderKey(key, 'scientific-key'))}
+            </div>
+          )}
+
+          <div className="keypad">{keys.map((key) => renderKey(key, 'key'))}</div>
+        </section>
+
+        <HistoryPanel
+          history={history}
+          digits={digits}
+          docked={docked}
+          open={sheetActive}
+          canUndo={cleared.length > 0}
+          onClose={closeSheet}
+          onRecall={reuseResult}
+          onCopy={copy}
+          onClear={() => { setCleared(history); saveHistory([]) }}
+          onUndo={() => { saveHistory(cleared); setCleared([]) }}
+        />
+      </main>
+
+      <div className={`toast ${toast.visible ? 'visible' : ''}`} role="status">{toast.text}</div>
+    </div>
   )
 }
 
