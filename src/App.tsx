@@ -194,7 +194,7 @@ function App() {
       <header className="topbar" inert={sheetActive}>
         <div className="brand">
           <span className="brand-mark" aria-hidden="true">ن</span>
-          <h1>Nawy Calc</h1>
+          <h1>حاسبة ناوي</h1>
         </div>
         <div className="top-actions">
           <button className="icon-button digits-button" onClick={() => setDigits(digits === 'latin' ? 'arabic' : 'latin')} aria-label={digits === 'latin' ? 'استخدام الأرقام العربية ١٢٣' : 'استخدام الأرقام 123'}>
