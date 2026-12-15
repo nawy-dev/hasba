@@ -16,6 +16,7 @@ export type Action =
   | { type: 'allClear' }
   | { type: 'equals' }
   | { type: 'recall'; value: number }
+  | { type: 'memory'; value: 'clear' | 'recall' | 'add' | 'subtract' }
 
 export type Key = { id: string; label: string; aria: string; action: Action; kind?: 'utility' | 'operator' | 'equals' | 'clear' }
 
@@ -55,11 +56,19 @@ const factorial = postfix('!', 'n!', 'المضروب')
 const pi = constant('π', 'باي')
 const e = constant('e', 'ثابت أويلر')
 
-/** Phone: two rows that slide in above the keypad. Brackets are on the keypad itself. */
-export const phoneFunctions: Key[] = [sin, cos, tan, sqrt, square, power, ln, log, inverse, factorial, pi, e]
+const memory = (value: 'clear' | 'recall' | 'add' | 'subtract', label: string, aria: string): Key => ({ id: label, label, aria, action: { type: 'memory', value } })
+export const memoryKeys: Key[] = [
+  memory('clear', 'MC', 'مسح الذاكرة'),
+  memory('recall', 'MR', 'استرجاع الذاكرة'),
+  memory('add', 'M+', 'إضافة إلى الذاكرة'),
+  memory('subtract', 'M−', 'طرح من الذاكرة'),
+]
 
-/** Web: a permanent three-column panel beside the keypad. */
-export const desktopFunctions: Key[] = [open, close, power, sin, cos, tan, ln, log, sqrt, square, inverse, factorial, pi, e]
+/** Phone: three rows of six that slide in above the keypad. */
+export const phoneFunctions: Key[] = [sin, cos, tan, sqrt, square, power, ln, log, inverse, factorial, pi, e, open, close, ...memoryKeys]
+
+/** Web: four columns beside the keypad. The angle switch and `memoryKeys` follow these. */
+export const desktopFunctions: Key[] = [open, close, power, factorial, sin, cos, tan, sqrt, ln, log, square, inverse, pi, e]
 
 const byId = new Map([...keypad, ...desktopFunctions].map((key) => [key.id, key]))
 

@@ -2,17 +2,17 @@ import { useEffect, useRef, useState } from 'react'
 import { Display } from './components/Display'
 import { HistoryPanel } from './components/HistoryPanel'
 import { Icon } from './components/Icon'
-import { desktopFunctions, keyForKeyboard, keypad, phoneFunctions, type Action, type Key } from './components/keys'
+import { desktopFunctions, keyForKeyboard, keypad, memoryKeys, phoneFunctions, type Action, type Key } from './components/keys'
 import { Shortcuts } from './components/Shortcuts'
 import {
-  allClear, backspace, clearEntry, closeParenthesis, createInitialState, evaluate, inputConstant, inputDecimal,
+  addToMemory, allClear, backspace, currentValue, clearEntry, closeParenthesis, createInitialState, evaluate, inputConstant, inputDecimal,
   inputDigit, inputFunction, inputOperator, inputPostfix, isCalculation, openParenthesis, preview, recall,
   toggleParenthesis, toggleSign, type AngleMode, type CalculatorState,
 } from './lib/calculator'
 import { copyText } from './lib/clipboard'
-import { complete, formatNumber, formatTokens, solve } from './lib/expression'
+import { formatNumber, formatTokens } from './lib/expression'
 import { formatForScreen, localizeDigits, normalizePasted, toLatinDigits, type DigitStyle } from './lib/format'
-import { HISTORY_LIMIT, readHistory, readSetting, writeHistory, writeSetting, type HistoryItem } from './lib/storage'
+import { HISTORY_LIMIT, readHistory, readMemory, readSetting, writeHistory, writeMemory, writeSetting, type HistoryItem } from './lib/storage'
 import { useMediaQuery } from './lib/useMediaQuery'
 
 const THEME_KEY = 'nawy-calc-theme-v2'
@@ -20,7 +20,7 @@ const DIGITS_KEY = 'nawy-calc-digits'
 const SCIENTIFIC_KEY = 'nawy-calc-scientific'
 const ANGLE_KEY = 'nawy-calc-angle'
 
-function reduce(state: CalculatorState, action: Action, angle: AngleMode): CalculatorState {
+function reduce(state: CalculatorState, action: Action, angle: AngleMode, memory: number | null): CalculatorState {
   switch (action.type) {
     case 'digit': return inputDigit(state, action.value)
     case 'decimal': return inputDecimal(state)
@@ -37,6 +37,10 @@ function reduce(state: CalculatorState, action: Action, angle: AngleMode): Calcu
     case 'allClear': return allClear()
     case 'equals': return evaluate(state, angle)
     case 'recall': return recall(state, action.value)
+    case 'memory':
+      // M+ and M− finish the calculation first, so the next digit starts a new number.
+      if (action.value === 'add' || action.value === 'subtract') return evaluate(state, angle)
+      return action.value === 'recall' && memory !== null ? recall(state, memory) : state
   }
 }
 
@@ -49,6 +53,7 @@ const initialTheme = (): 'light' | 'dark' => {
 function App() {
   const [state, setState] = useState(createInitialState)
   const [history, setHistory] = useState(readHistory)
+  const [memory, setMemory] = useState(readMemory)
   const [cleared, setCleared] = useState<HistoryItem[]>([])
   const [sheetOpen, setSheetOpen] = useState(false)
   const [scientific, setScientific] = useState(() => readSetting(SCIENTIFIC_KEY) === 'on')
@@ -71,6 +76,7 @@ function App() {
   useEffect(() => writeSetting(DIGITS_KEY, digits), [digits])
   useEffect(() => writeSetting(SCIENTIFIC_KEY, scientific ? 'on' : 'off'), [scientific])
   useEffect(() => writeSetting(ANGLE_KEY, angle), [angle])
+  useEffect(() => writeMemory(memory), [memory])
 
   const saveHistory = (next: HistoryItem[]) => {
     setHistory(next)
@@ -78,8 +84,15 @@ function App() {
   }
 
   const run = (action: Action) => {
-    const next = reduce(state, action, angle)
-    if (action.type === 'equals' && state.answer === null && next.answer !== null && isCalculation(state)) {
+    const next = reduce(state, action, angle, memory)
+    const stores = action.type === 'memory' && (action.value === 'add' || action.value === 'subtract')
+    if (stores && next.answer !== null) {
+      const total = addToMemory(memory, action.value === 'add' ? next.answer : -next.answer)
+      if (total === null) notify('الناتج أكبر من سعة الذاكرة')
+      else setMemory(total)
+    }
+    if (action.type === 'memory' && action.value === 'clear') setMemory(null)
+    if ((action.type === 'equals' || stores) && state.answer === null && next.answer !== null && isCalculation(state)) {
       const time = Math.max(Date.now(), (history[0]?.time ?? 0) + 1)
       const entry = { expression: `${formatTokens(next.tokens)} =`, result: formatNumber(next.answer), value: next.answer, time }
       saveHistory([entry, ...history].slice(0, HISTORY_LIMIT))
@@ -111,10 +124,21 @@ function App() {
 
   /** The number on screen: the answer, or what the expression is worth so far. */
   const copyCurrent = () => {
-    if (state.answer !== null) return copy(formatNumber(state.answer))
-    const outcome = solve(complete(state.tokens), angle)
-    if ('value' in outcome) return copy(formatNumber(outcome.value))
-    notify('لا توجد نتيجة لنسخها')
+    const value = currentValue(state, angle)
+    return value === null ? notify('لا توجد نتيجة لنسخها') : copy(formatNumber(value))
+  }
+
+  const share = async () => {
+    const value = currentValue(state, angle)
+    if (value === null) return notify('لا توجد نتيجة لمشاركتها')
+    const result = formatNumber(value)
+    const text = isCalculation(state) ? `${formatTokens(state.tokens)} = ${result}` : result
+    try {
+      await navigator.share({ text: formatForScreen(text, digits) })
+    } catch (error) {
+      // Closing the share sheet is not a failure.
+      if ((error as Error).name !== 'AbortError') notify('تعذّرت المشاركة')
+    }
   }
 
   useEffect(() => {
@@ -141,7 +165,7 @@ function App() {
       event.preventDefault()
       // Letters are shortcuts when typed, but pasted words are not a calculation.
       if (!text || /[a-df-z]/i.test(text) || pasted.some((key) => !key)) return notify('تعذّر لصق هذا النص')
-      setState(pasted.reduce((current, key) => reduce(current, key!.action, angle), state))
+      setState(pasted.reduce((current, key) => reduce(current, key!.action, angle, memory), state))
     }
     window.addEventListener('paste', onPaste)
     window.addEventListener('keydown', onKeyDown)
@@ -152,7 +176,7 @@ function App() {
   })
 
   const keyFace = (key: Key) => {
-    if (key.action.type === 'function' || key.action.type === 'constant') return key.label
+    if (['function', 'constant', 'memory'].includes(key.action.type)) return key.label
     if (key.id === '⁻¹' || key.id === '²' || key.id === '!' || key.id === '^') return key.label
     if (key.id === 'decimal' && digits === 'arabic') return '٫'
     return localizeDigits(key.label, digits)
@@ -165,6 +189,7 @@ function App() {
       className={`${className} ${key.kind ?? ''}`}
       data-pressed={flash === key.id || undefined}
       aria-label={key.aria}
+      disabled={key.action.type === 'memory' && (key.action.value === 'clear' || key.action.value === 'recall') && memory === null}
       aria-pressed={key.kind === 'operator' ? state.answer === null && lastToken?.type === 'op' && lastToken.value === key.id : undefined}
       onClick={() => run(key.action)}
     >
@@ -220,6 +245,8 @@ function App() {
             error={state.error}
             tape={tape}
             digits={digits}
+            memory={memory === null ? null : formatNumber(memory)}
+            onShare={typeof navigator.share === 'function' ? share : undefined}
             onRecall={reuseResult}
             onCopy={copyCurrent}
             onBackspace={() => run({ type: 'backspace' })}
@@ -229,6 +256,7 @@ function App() {
             <div className="function-panel" role="group" aria-label="الدوال العلمية">
               {desktopFunctions.map((key) => renderKey(key, 'function-key'))}
               {angleToggle}
+              {memoryKeys.map((key) => renderKey(key, 'function-key'))}
             </div>
           ) : (
             <>

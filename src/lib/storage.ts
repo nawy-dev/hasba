@@ -7,6 +7,16 @@ export const writeSetting = (key: string, value: string): void => {
   try { localStorage.setItem(key, value) } catch { /* the app keeps working without persistence */ }
 }
 
+const MEMORY_KEY = 'nawy-calc-memory'
+
+export const readMemory = (): number | null => {
+  const stored = readSetting(MEMORY_KEY)
+  const value = Number(stored)
+  return stored && Number.isFinite(value) ? value : null
+}
+
+export const writeMemory = (value: number | null): void => writeSetting(MEMORY_KEY, value === null ? '' : String(value))
+
 /** `value` keeps full precision; entries saved by earlier versions only have `result`. */
 export type HistoryItem = { expression: string; result: string; time: number; value?: number }
 
