@@ -19,12 +19,15 @@ type Props = {
   error: CalculatorError | null
   tape: HistoryItem[]
   digits: DigitStyle
+  memory: string | null
+  /** Absent where the browser has no share sheet. */
+  onShare?: () => void
   onRecall: (item: HistoryItem) => void
   onCopy: () => void
   onBackspace: () => void
 }
 
-export function Display({ above, main, preview, error, tape, digits, onRecall, onCopy, onBackspace }: Props) {
+export function Display({ above, main, preview, error, tape, digits, memory, onShare, onRecall, onCopy, onBackspace }: Props) {
   const show = (text: string) => formatForScreen(text, digits)
   const value = show(main)
   const output = useRef<HTMLOutputElement>(null)
@@ -56,6 +59,8 @@ export function Display({ above, main, preview, error, tape, digits, onRecall, o
         {error && <p className="error-message" role="alert">{errorMessages[error]}</p>}
         <div className="under-result">
           <button className="icon-button" onClick={onCopy} aria-label="نسخ النتيجة"><Icon name="copy" /></button>
+          {onShare && <button className="icon-button" onClick={onShare} aria-label="مشاركة النتيجة"><Icon name="share" /></button>}
+          {memory !== null && <span className="memory-badge num" aria-label="الذاكرة">M {show(memory)}</span>}
           <span className="preview num" data-testid="preview">{preview !== null && `= ${show(preview)}`}</span>
           <button className="icon-button backspace-button" onClick={onBackspace} aria-label="حذف"><Icon name="backspace" /></button>
         </div>

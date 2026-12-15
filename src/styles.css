@@ -62,7 +62,7 @@ button:focus-visible { outline: 3px solid var(--accent-ink); outline-offset: 2px
   flex-direction: column;
   padding: max(8px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
 }
-.app.with-scientific { --key-height: clamp(40px, 7.8dvh, 66px); }
+.app.with-scientific { --key-height: clamp(38px, 6.8dvh, 66px); }
 
 .topbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .brand { display: flex; align-items: center; gap: 10px; }
@@ -103,8 +103,10 @@ button:focus-visible { outline: 3px solid var(--accent-ink); outline-offset: 2px
 
 .scientific-pad { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; direction: ltr; animation: unfold .18s ease-out; }
 @keyframes unfold { from { opacity: 0; transform: translateY(6px); } }
-.function-key { min-width: 0; height: clamp(38px, 5.6dvh, 48px); border-radius: 11px; border: 1px solid var(--line); font-size: 14px; }
+.function-key { min-width: 0; height: clamp(30px, 4.8dvh, 48px); border-radius: 11px; border: 1px solid var(--line); font-size: 14px; }
 .function-key:hover { background: var(--key-hover); }
+.function-key:disabled { opacity: .35; cursor: default; background: none; }
+.memory-badge { max-width: 45%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 13px; color: var(--muted); }
 
 .keypad { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: var(--key-height); gap: var(--gap); direction: ltr; }
 .key { display: grid; place-items: center; min-width: 0; border-radius: 18px; background: var(--key); font-size: clamp(20px, 3.6dvh, 28px); font-weight: 400; transition: transform .08s, background-color .12s; }
@@ -142,25 +144,26 @@ button:focus-visible { outline: 3px solid var(--accent-ink); outline-offset: 2px
 .toast.visible { opacity: 1; transform: translate(-50%, 0); }
 
 /* Short phones: the screen needs the room more than the tape does. */
-@media (max-height: 640px) and (orientation: portrait) {
+@media (max-height: 700px) and (orientation: portrait) {
   .phone.with-scientific .tape { visibility: hidden; }
-  .phone.with-scientific { --key-height: 40px; --gap: 5px; }
+  .phone.with-scientific { --key-height: 38px; --gap: 4px; }
   .with-scientific .result { font-size: max(24px, min(36px, calc(100cqi / (var(--chars) * .62)))); }
   .with-scientific .under-result, .with-scientific .under-result .icon-button { min-height: 30px; height: 30px; }
   .with-scientific .above { min-height: 20px; max-height: 20px; padding: 0; font-size: 13px; }
-  .with-scientific .function-key { height: 36px; }
+  .with-scientific .function-key { height: 30px; }
+  .phone.with-scientific .scientific-pad { gap: 4px; }
   .with-scientific .error-message { font-size: 13px; }
 }
 
 /* Web: one wide display over a function panel and the keypad, with history always beside it. */
 .web { --key-height: clamp(42px, 7.6dvh, 66px); max-width: 1180px; height: min(100dvh, 860px); position: relative; top: max(0px, calc((100dvh - 860px) / 2)); padding: 20px; }
 .web .workspace { gap: 20px; padding-top: 12px; }
-.web .calculator { flex: 1; display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 4fr); grid-template-rows: minmax(0, 1fr) auto; grid-template-areas: 'screen screen' 'functions keypad'; gap: 14px; padding: 18px; border-radius: 28px; background: var(--surface); border: 1px solid var(--line); direction: ltr; }
+.web .calculator { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; grid-template-areas: 'screen screen' 'functions keypad'; gap: 14px; padding: 18px; border-radius: 28px; background: var(--surface); border: 1px solid var(--line); direction: ltr; }
 .web .screen { grid-area: screen; direction: rtl; }
 .web .current { padding: 0 10px; }
-.web .function-panel { grid-area: functions; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: var(--key-height); gap: var(--gap); }
+.web .function-panel { grid-area: functions; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: var(--key-height); gap: var(--gap); }
 .web .function-panel .function-key, .web .function-panel .angle-toggle { height: auto; min-height: 0; border-radius: 16px; font-size: 16px; direction: ltr; }
-.web .function-panel .angle-toggle { direction: rtl; font-size: 14px; }
+.web .function-panel .angle-toggle { grid-column: span 2; direction: rtl; font-size: 14px; }
 .web .keypad { grid-area: keypad; }
 :root[data-theme='light'] .web .calculator { box-shadow: 0 10px 30px rgba(36, 35, 31, .08); }
 :root[data-theme='dark'] .web .key { background: #201f1c; }
@@ -189,7 +192,8 @@ button:focus-visible { outline: 3px solid var(--accent-ink); outline-offset: 2px
   .phone .keypad { grid-area: keypad; grid-template-rows: repeat(5, minmax(0, 1fr)); grid-auto-rows: auto; min-height: 0; }
   .phone .key { border-radius: 12px; font-size: clamp(16px, 5.5vh, 24px); }
   .phone .key.operator, .phone .key.equals { font-size: clamp(19px, 6.5vh, 28px); }
-  .phone .function-key { height: clamp(30px, 10vh, 44px); }
+  .phone .function-key { height: clamp(28px, 9vh, 40px); }
+  .phone .scientific-pad { gap: 4px; }
   .phone .segmented button { min-height: 30px; }
   .phone .angle-toggle { min-height: 32px; }
   .phone .result { font-size: max(22px, min(44px, 11vh, calc(100cqi / (var(--chars) * .62)))); }

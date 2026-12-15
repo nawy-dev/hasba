@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  backspace, closeParenthesis, createInitialState, evaluate, inputConstant, inputDecimal, inputDigit,
+  addToMemory, backspace, currentValue, closeParenthesis, createInitialState, evaluate, inputConstant, inputDecimal, inputDigit,
   inputFunction, inputOperator, inputPostfix, openParenthesis, preview, recall, toggleParenthesis, toggleSign,
   type AngleMode, type CalculatorState, type MathFunction, type Operator, type Postfix,
 } from './calculator'
@@ -137,6 +137,20 @@ describe('editing', () => {
 
   it('reuses an earlier result inside an expression', () => {
     expect(written(recall(press('10+'), 25))).toBe('10 + 25')
+  })
+})
+
+describe('memory', () => {
+  it('adds and subtracts without rounding noise', () => {
+    expect(addToMemory(null, 5)).toBe(5)
+    expect(addToMemory(addToMemory(0.1, 0.2), -0.3)).toBe(0)
+    expect(addToMemory(Number.MAX_VALUE, Number.MAX_VALUE)).toBeNull()
+  })
+
+  it('takes what the screen stands for', () => {
+    expect(currentValue(press('6*7'))).toBe(42)
+    expect(currentValue(press('1/0'))).toBeNull()
+    expect(currentValue(createInitialState())).toBeNull()
   })
 })
 

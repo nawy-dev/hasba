@@ -183,6 +183,23 @@ export function preview(state: CalculatorState, angle: AngleMode = 'deg'): numbe
   return 'value' in outcome ? outcome.value : null
 }
 
+/** The number the screen stands for: the answer, or what the expression is worth so far. */
+export function currentValue(state: CalculatorState, angle: AngleMode = 'deg'): number | null {
+  if (state.answer !== null) return state.answer
+  const tokens = complete(state.tokens)
+  if (state.error || tokens.length === 0) return null
+  const outcome = solve(tokens, angle)
+  return 'value' in outcome ? outcome.value : null
+}
+
+/** M+ and M−. Returns null when the total would be too large to hold. */
+export function addToMemory(memory: number | null, amount: number): number | null {
+  const total = (memory ?? 0) + amount
+  if (!Number.isFinite(total)) return null
+  // The same binary rounding noise the expression evaluator treats as zero.
+  return Math.abs(total) <= Math.max(Math.abs(memory ?? 0), Math.abs(amount)) * 1e-15 ? 0 : total
+}
+
 /** True when "=" has a calculation to record, not just a lone number. */
 export const isCalculation = (state: CalculatorState): boolean =>
   complete(state.tokens).some((token) => token.type !== 'num' && token.type !== 'neg')

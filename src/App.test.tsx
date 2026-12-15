@@ -75,6 +75,28 @@ describe('calculator screen', () => {
   })
 })
 
+describe('memory', () => {
+  beforeEach(() => localStorage.clear())
+  afterEach(cleanup)
+  const tap = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
+
+  it('keeps a running total and recalls it', () => {
+    render(<App />)
+    tap('علمية')
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'استرجاع الذاكرة' }).disabled).toBe(true)
+    type('5', '0', '*', '2')
+    tap('إضافة إلى الذاكرة')
+    type('3', '0')
+    tap('طرح من الذاكرة')
+    expect(screen.getByLabelText('الذاكرة').textContent).toBe('M 70')
+    type('Escape', '1', '+')
+    tap('استرجاع الذاكرة')
+    expect(screen.getByTestId('preview').textContent).toBe('= 71')
+    tap('مسح الذاكرة')
+    expect(screen.queryByLabelText('الذاكرة')).toBeNull()
+  })
+})
+
 describe('web layout', () => {
   beforeEach(() => {
     localStorage.clear()
