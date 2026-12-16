@@ -1,3 +1,5 @@
+import Decimal from 'decimal.js'
+
 /**
  * The calculator's arithmetic. An expression is a list of tokens, evaluated with the
  * usual order of operations, from the tightest binding to the loosest:
@@ -70,41 +72,49 @@ export function formatTokens(tokens: Token[]): string {
   }).join('').trimEnd()
 }
 
-const finite = (value: number): number => {
-  if (Number.isNaN(value)) throw new MathError('domain')
-  if (!Number.isFinite(value)) throw new MathError('overflow')
+/**
+ * Arithmetic is done in decimal, not binary, so 0.1 + 0.2 is exactly 0.3. 32 digits is far more than
+ * the 12 that are shown, and a limit on the exponent turns runaway powers into an "overflow" error.
+ */
+const D = Decimal.clone({ precision: 32, rounding: Decimal.ROUND_HALF_EVEN, maxE: 1000 })
+const PI = D.acos(-1)
+const E = D.exp(1)
+
+const finite = (value: Decimal): Decimal => {
+  if (value.isNaN()) throw new MathError('domain')
+  if (!value.isFinite()) throw new MathError('overflow')
   return value
 }
 
-// sin(180°) is 1.2e-16 in floating point; show it as the zero it is.
-const snapToZero = (value: number): number => Math.abs(value) < 1e-12 ? 0 : value
+// sin(180°) is a hair above zero after rounding; show it as the zero it is.
+const snapToZero = (value: Decimal): Decimal => value.abs().lt(1e-12) ? new D(0) : value
 
-const applyFunction = (fn: MathFunction, value: number, angle: AngleMode): number => {
-  const radians = angle === 'deg' ? value * Math.PI / 180 : value
+const applyFunction = (fn: MathFunction, value: Decimal, angle: AngleMode): Decimal => {
+  const radians = angle === 'deg' ? value.times(PI).div(180) : value
   switch (fn) {
-    case 'sin': return snapToZero(Math.sin(radians))
-    case 'cos': return snapToZero(Math.cos(radians))
-    case 'tan': return Math.abs(Math.cos(radians)) < 1e-12 ? Number.NaN : snapToZero(Math.tan(radians))
-    case 'ln': return value > 0 ? Math.log(value) : Number.NaN
-    case 'log': return value > 0 ? Math.log10(value) : Number.NaN
-    case '√': return Math.sqrt(value)
+    case 'sin': return snapToZero(radians.sin())
+    case 'cos': return snapToZero(radians.cos())
+    case 'tan': return radians.cos().abs().lt(1e-12) ? new D(NaN) : snapToZero(radians.tan())
+    case 'ln': return value.gt(0) ? value.ln() : new D(NaN)
+    case 'log': return value.gt(0) ? value.log() : new D(NaN)
+    case '√': return value.sqrt()
   }
 }
 
-const factorial = (value: number): number => {
-  if (value < 0 || !Number.isInteger(value)) throw new MathError('domain')
-  if (value > 170) throw new MathError('overflow')
-  let result = 1
-  for (let n = 2; n <= value; n++) result *= n
+const factorial = (value: Decimal): Decimal => {
+  if (value.isNegative() || !value.isInteger()) throw new MathError('domain')
+  if (value.gt(170)) throw new MathError('overflow')
+  let result = new D(1)
+  for (let n = 2; value.gte(n); n++) result = result.times(n)
   return result
 }
 
 /** A value, and whether it was written as a lone percentage such as "10%". */
-type Term = { value: number; percent: boolean }
-const term = (value: number): Term => ({ value: finite(value), percent: false })
+type Term = { value: Decimal; percent: boolean }
+const term = (value: Decimal): Term => ({ value: finite(value), percent: false })
 
 /** Evaluates a complete expression (see `complete`). Throws through `solve`. */
-function parse(tokens: Token[], angle: AngleMode): number {
+function parse(tokens: Token[], angle: AngleMode): Decimal {
   let position = 0
   const peek = () => tokens[position]
   const operator = (...values: Operator[]): Operator | null => {
@@ -114,17 +124,17 @@ function parse(tokens: Token[], angle: AngleMode): number {
     return token.value
   }
 
-  const sum = (): number => {
+  const sum = (): Decimal => {
     let total = product().value
-    let scale = Math.abs(total)
+    let scale = total.abs()
     for (let op = operator('+', '−'); op; op = operator('+', '−')) {
       const next = product()
       // "200 + 10%" means 10% of 200, as on a phone or shop calculator.
-      const amount = next.percent ? total * next.value : next.value
-      scale = Math.max(scale, Math.abs(amount))
-      total = finite(op === '+' ? total + amount : total - amount)
-      // 0.1 + 0.2 − 0.3 leaves binary rounding noise; it is zero.
-      if (Math.abs(total) <= scale * 1e-15) total = 0
+      const amount = next.percent ? total.times(next.value) : next.value
+      scale = Decimal.max(scale, amount.abs())
+      total = finite(op === '+' ? total.plus(amount) : total.minus(amount))
+      // 1/3 × 3 − 1 leaves a trace of the 32nd digit; next to the operands it is zero.
+      if (total.abs().lte(scale.times(1e-15))) total = new D(0)
     }
     return total
   }
@@ -133,8 +143,8 @@ function parse(tokens: Token[], angle: AngleMode): number {
     let left = signed()
     for (let op = operator('×', '÷'); op; op = operator('×', '÷')) {
       const right = signed().value
-      if (op === '÷' && right === 0) throw new MathError('divide-by-zero')
-      left = term(op === '×' ? left.value * right : left.value / right)
+      if (op === '÷' && right.isZero()) throw new MathError('divide-by-zero')
+      left = term(op === '×' ? left.value.times(right) : left.value.div(right))
     }
     return left
   }
@@ -143,36 +153,37 @@ function parse(tokens: Token[], angle: AngleMode): number {
     if (peek()?.type !== 'neg') return power()
     position++
     const inner = signed()
-    return { value: -inner.value, percent: inner.percent }
+    return { value: inner.value.neg(), percent: inner.percent }
   }
 
   const power = (): Term => {
     const base = postfixed()
     if (!operator('^')) return base
     const exponent = signed().value
-    if (base.value === 0 && exponent < 0) throw new MathError('divide-by-zero')
-    return term(base.value ** exponent)
+    // 0^-0 is 0^0 = 1: a negative zero is not a negative exponent.
+    if (base.value.isZero() && exponent.lt(0)) throw new MathError('divide-by-zero')
+    return term(base.value.pow(exponent))
   }
 
   const postfixed = (): Term => {
     let current = term(primary())
     for (let token = peek(); token?.type === 'post'; token = peek()) {
       position++
-      if (token.value === '%') current = { value: current.value / 100, percent: true }
-      else if (token.value === '²') current = term(current.value ** 2)
+      if (token.value === '%') current = { value: current.value.div(100), percent: true }
+      else if (token.value === '²') current = term(current.value.pow(2))
       else if (token.value === '!') current = term(factorial(current.value))
       else {
-        if (current.value === 0) throw new MathError('divide-by-zero')
-        current = term(1 / current.value)
+        if (current.value.isZero()) throw new MathError('divide-by-zero')
+        current = term(new D(1).div(current.value))
       }
     }
     return current
   }
 
-  const primary = (): number => {
+  const primary = (): Decimal => {
     const token = tokens[position++]
-    if (token?.type === 'num') return token.exact ?? Number(token.text)
-    if (token?.type === 'const') return token.name === 'π' ? Math.PI : Math.E
+    if (token?.type === 'num') return new D(token.exact ?? token.text)
+    if (token?.type === 'const') return token.name === 'π' ? PI : E
     if (token?.type === 'open') {
       const inner = sum()
       position++ // the closing parenthesis
@@ -186,7 +197,8 @@ function parse(tokens: Token[], angle: AngleMode): number {
 
 export function solve(tokens: Token[], angle: AngleMode): { value: number } | { error: CalculatorError } {
   try {
-    return { value: parse(tokens, angle) }
+    const value = parse(tokens, angle).toNumber()
+    return Number.isFinite(value) ? { value } : { error: 'overflow' }
   } catch (error) {
     if (error instanceof MathError) return { error: error.reason }
     throw error
