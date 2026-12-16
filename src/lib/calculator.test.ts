@@ -48,6 +48,7 @@ describe('order of operations', () => {
     ['(-3)sqr', '9'],
     ['5*-3', '-15'],
     ['2^-2', '0.25'],
+    ['0^-0', '1'],
   ])('%s = %s', (keys, expected) => expect(result(keys)).toBe(expected))
 })
 
